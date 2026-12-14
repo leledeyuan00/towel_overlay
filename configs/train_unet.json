@@ -1,0 +1,15 @@
+{
+  "size": 512,
+  "seed": 42,
+  "epochs": 50,
+  "patience": 10,
+  "batch_size": 4,
+  "learning_rate": 0.0007,
+  "encoder_lr_scale": 0.15,
+  "pretrained": "auto",
+  "amp": true,
+  "pos_weight": [3, 3, 12],
+  "class_weight": [1, 1, 1],
+  "source_weight": {"real": 1, "synthetic": 0.9, "augmented": 0.8, "simulation": 1},
+  "review_weight": {"reviewed": 1, "pending": 0.6}
+}

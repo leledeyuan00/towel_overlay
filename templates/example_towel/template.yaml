@@ -1,0 +1,10 @@
+{
+  "template_id": "example_towel",
+  "full_front": null,
+  "full_back": null,
+  "corner": [],
+  "dimensions": {"length_mm": null, "width_mm": null, "thickness_mm": null},
+  "long_edge": {"reference_images": [], "hem_width_mm": null, "description": null},
+  "short_edge": {"reference_images": [], "hem_width_mm": null, "description": null},
+  "topology": {"shape": "rectangle", "edge_count": 4, "corner_count": 4}
+}
