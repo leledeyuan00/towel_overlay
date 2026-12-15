@@ -1,6 +1,9 @@
 """Audit the V9 shell, its calibrated instance map and visible material labels."""
 
 import argparse
+import filecmp
+import os
+import tempfile
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 from hashlib import sha256
@@ -64,7 +67,7 @@ def labels(vertices, faces, uv, camera, observed):
 
 
 def process(task):
-    root, scene, check_only = task
+    root, scene, target = task
     i = scene["index"]
     stem = f"{i:03}"
     cap = data.read_json(root / f"captures/{stem}.json")
@@ -87,17 +90,17 @@ def process(task):
         masks, stats = labels(z["shell"], z["triangles"], z["uv"], meta["camera"], observed == 1)
     row = dict(index=i, sample_id=sid, pose=pose, family=meta["family"], close=meta["close"],
                background=meta["background"], thickness_m=meta["thickness_m"], **stats)
-    if not check_only:
+    if target is not None:
         extra = dict(scene, scene=f"../scenes/{stem}.usdc", **stats,
                      family=meta["family"], thickness_m=meta["thickness_m"])
         frame = simulation.SimulationFrame(rgb, **masks, extra=extra,
                                            instance_id=f"../instances/{stem}.png",
                                            mesh=f"../physics/{stem}.npz")
-        simulation.import_frame(root / "dataset", frame)
+        simulation.import_frame(target, frame)
     return row
 
 
-def gallery(root, rows):
+def gallery(root, rows, version="V9", output=None):
     chosen = []
     for family in ("local", "bundle", "tucked", "loose"):
         for bg in ("warm_table", "white_table", "green_belt", "black_belt"):
@@ -107,7 +110,7 @@ def gallery(root, rows):
                                                        r["hidden"], r["visible_tips"])))
     page = Image.new("RGB", (1620, 1870), "#15212a")
     draw = ImageDraw.Draw(page)
-    draw.text((24, 18), f"TERRY   /   V9     {len(rows)} POSES", font=font(26, True), fill="#9be9de")
+    draw.text((24, 18), f"TERRY   /   {version}     {len(rows)} POSES", font=font(26, True), fill="#9be9de")
     for j, r in enumerate(chosen):
         x, y = 20 + (j % 4) * 398, 72 + (j // 4) * 446
         path = root / f"rgb/{r['index']:03}.png"
@@ -115,7 +118,43 @@ def gallery(root, rows):
             page.paste(image.resize((385, 385), Image.Resampling.LANCZOS), (x, y))
         draw.text((x, y+395), f"{r['index']:03}   {r['family'].upper()}   /   {r['visible_tips']} TIPS",
                   font=font(18, True), fill="white")
-    page.save(root / "overview.jpg", quality=95)
+    page.save((output or root) / "overview.jpg", quality=95)
+
+
+def _package(root, output, version, stats, rows):
+    data.write_json(output / "audit.json", dict(summary=stats, frames=rows))
+    gallery(root, rows, version, output)
+    lines = [f"# {version} 样本索引", "", "[样例](overview.jpg) | [审计](audit.json)", ""]
+    archive_path = output / f"rgb_{len(rows)}.zip"
+    with ZipFile(archive_path, "x") as archive:
+        for r in rows:
+            name = f"{r['index']:03}.png"
+            archive.write(root / "rgb" / name, name)
+            lines.append(f"- [{name}](rgb/{name}) [标签叠加](dataset/overlays/{r['sample_id']}.png)")
+    (output / "INDEX.md").write_text("\n".join(lines), encoding="utf-8")
+    return ("audit.json", "overview.jpg", archive_path.name, "INDEX.md")
+
+
+def _publish(root, target, version, stats, rows):
+    # The dataset directory is the commit marker. A retry can reuse identical
+    # reports left by a hard stop during the preceding no-overwrite links.
+    final = root / "dataset"
+    with tempfile.TemporaryDirectory(prefix=".reports-", dir=root) as folder:
+        output = Path(folder)
+        names = _package(root, output, version, stats, rows)
+        with ZipFile(output / f"rgb_{len(rows)}.zip") as archive:
+            if archive.testzip() is not None:
+                raise ValueError("Failed RGB archive CRC check")
+        for name in names:
+            path = root / name
+            if path.is_symlink() or (path.exists() and not filecmp.cmp(output / name, path, shallow=False)):
+                raise ValueError(f"Refusing to overwrite existing report: {path}")
+        for name in names:
+            if not (root / name).exists():
+                os.link(output / name, root / name)
+        if final.exists() or final.is_symlink():
+            raise ValueError("Use an empty dataset target to avoid replacing edits")
+        target.rename(final)
 
 
 def main():
@@ -124,18 +163,25 @@ def main():
     parser.add_argument("--count", type=int, default=1000)
     parser.add_argument("--workers", type=int, default=6)
     parser.add_argument("--check-only", action="store_true")
+    parser.add_argument("--version", default="V9", help="Version label for the overview and index")
+    parser.add_argument("--staged", action="store_true", help="Publish the dataset only after packaging")
     args = parser.parse_args()
     root = args.root
     scenes = data.read_json(root / "scenes.json")[:args.count]
-    if [s["index"] for s in scenes] != list(range(args.count)):
+    if args.count < 1 or [s["index"] for s in scenes] != list(range(args.count)):
         raise ValueError("Incomplete or out-of-order manifest")
     target = root / "dataset"
-    if not args.check_only and target.exists():
+    if args.check_only:
+        target = None
+    elif target.exists() or target.is_symlink():
         raise ValueError("Use an empty dataset target to avoid replacing edits")
+    elif args.staged:
+        target = Path(tempfile.mkdtemp(prefix=".dataset-", dir=root))
+        print("Staging dataset:", target, flush=True)
     cv2.setNumThreads(1)
     rows = []
     with ProcessPoolExecutor(args.workers) as pool:
-        for r in pool.map(process, ((root, s, args.check_only) for s in scenes)):
+        for r in pool.map(process, ((root, s, target) for s in scenes)):
             rows.append(r)
             if len(rows) % 100 == 0:
                 print("Verified", len(rows), flush=True)
@@ -152,15 +198,10 @@ def main():
     parts = data.split(target, source="simulation")
     stats["splits"] = {k: len(v) for k, v in parts.items()}
     data.validate(target)
-    data.write_json(root / "audit.json", dict(summary=stats, frames=rows))
-    gallery(root, rows)
-    lines = ["# V9 样本索引", "", "[样例](overview.jpg) | [审计](audit.json)", ""]
-    with ZipFile(root / f"rgb_{len(rows)}.zip", "x") as archive:
-        for r in rows:
-            name = f"{r['index']:03}.png"
-            archive.write(root / "rgb" / name, name)
-            lines.append(f"- [{name}](rgb/{name}) [标签叠加](dataset/overlays/{r['sample_id']}.png)")
-    (root / "INDEX.md").write_text("\n".join(lines), encoding="utf-8")
+    if args.staged:
+        _publish(root, target, args.version, stats, rows)
+    else:
+        _package(root, root, args.version, stats, rows)
     print("Validated and packaged", stats["splits"])
 
 

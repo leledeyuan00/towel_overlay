@@ -68,8 +68,10 @@ class GuiTests(unittest.TestCase):
         self.assertEqual(len(ann["shapes"]), 3)
         self.assertFalse(masks["corner"][20, 10])
         self.assertTrue(masks["corner"][25, 10])
-        with self.assertRaises(ValueError):
+        with patch.object(gui.messagebox, "askyesno", return_value=False) as confirm:
             editor.predict()
+            confirm.assert_called_once()
+        self.assertEqual(editor.meta["review_status"], "reviewed")
         editor.step(1)
         self.assertEqual(editor.meta["review_status"], "unlabeled")
         self.assertEqual(data.validate(self.root), 3)
@@ -192,6 +194,127 @@ class GuiTests(unittest.TestCase):
         self.assertFalse(masks["outer"][10, 10])
         self.assertTrue(masks["inner"][10, 10])
         self.assertEqual(data.validate(self.root), 3)
+
+    def test_live_drag_and_polygon_erase(self):
+        editor = gui.Editor(self.window, self.root, path=self.images)
+        self.window.deiconify()
+        self.window.update()
+        editor.scale = 1.0
+        editor.offset[:] = 0
+        base = {k: np.full((80, 120), 255, np.uint8) for k in data.LAYERS}
+        editor.change(data.from_masks(base))
+        editor.canvas.focus_force()
+        editor.canvas.event_generate("<KeyPress-5>")
+        self.assertEqual(editor.layer.get(), "全部（擦除）")
+        editor.radius.set(4)
+        editor.canvas.event_generate("<ButtonPress-1>", x=10, y=10)
+        editor.canvas.event_generate("<B1-Motion>", x=65, y=10)
+        for k in data.LAYERS:
+            self.assertTrue(editor.masks[k].all())
+            self.assertFalse(editor.stroke_masks[k][10, 10:66].any())
+        editor.save()
+        self.assertTrue(data.load_sample(self.root, editor.ids[0])[1]["corner"].all())
+        editor.canvas.event_generate("<ButtonRelease-1>", x=100, y=10)
+        self.assertIsNone(editor.stroke_masks)
+        for mask in editor.masks.values():
+            self.assertFalse(mask[7:14, 10:101].any())
+            self.assertTrue(mask[16].all())
+        self.assertEqual(len(editor.ann["shapes"]), 1)
+        editor.undo()
+        self.assertTrue(all(m.all() for m in editor.masks.values()))
+        editor.redo()
+        editor.canvas.event_generate("<ButtonPress-1>", x=110, y=68)
+        editor.canvas.event_generate("<ButtonRelease-1>", x=160, y=68)
+        self.assertFalse(editor.masks["corner"][68, 110:].any())
+        editor.undo()
+        editor.canvas.event_generate("<KeyPress-8>")
+        self.assertEqual(editor.layer.get(), "全部（擦除）")
+        editor.layer.set("内边缘")
+        for x, y in ((15, 20), (100, 20), (100, 65), (15, 65)):
+            editor.canvas.event_generate("<ButtonPress-1>", x=x, y=y)
+            editor.canvas.event_generate("<ButtonRelease-1>", x=x, y=y)
+        editor.canvas.event_generate("<Return>")
+        self.assertFalse(editor.masks["inner"][20:66, 15:101].any())
+        self.assertTrue(editor.masks["inner"][19].all())
+        for key in ("outer", "corner", "ignore"):
+            self.assertTrue(editor.masks[key][20:66].all())
+        editor.undo()
+        self.assertTrue(editor.masks["inner"][20:66].all())
+        editor.redo()
+        editor.save()
+        sid = editor.meta["sample_id"]
+        imported = gui._read_annotation(self.root / "annotations" / f"{sid}.json", [120, 80])
+        self.assertEqual(imported, editor.ann)
+        editor.step(1)
+        editor.step(-1)
+        self.assertFalse(editor.masks["inner"][40, 50])
+        self.assertEqual(data.validate(self.root), 3)
+
+    def test_repredict_confirm_undo_and_preserve_source(self):
+        editor = gui.Editor(self.window, self.root, path=self.images)
+        editor.scale = 1.0
+        editor.offset[:] = 0
+        editor.tool.set(1)
+        editor.press(SimpleNamespace(x=40, y=25))
+        editor.review("reviewed")
+        original = editor.ann, editor.meta
+        sid = editor.meta["sample_id"]
+        with patch.object(gui.messagebox, "askyesno", return_value=False) as confirm:
+            editor.predict()
+            self.assertEqual(confirm.call_args.kwargs["default"], gui.messagebox.NO)
+        self.assertEqual(data.load_sample(self.root, sid)[2:], original)
+        editor.predictor = SimpleNamespace(
+            predict_batch=lambda batch: [{k: np.ones((80, 120), np.float32) for k in data.LAYERS[:3]}]
+        )
+        with self.assertRaisesRegex(ValueError, "Only unlabeled"):
+            data.prelabel(self.root, sid, editor.predictor)
+        editor.predict(batch=True)
+        self.assertEqual(data.load_sample(self.root, sid)[2:], original)
+        with (
+            patch.object(gui.messagebox, "askyesno", return_value=True),
+            patch.object(editor.predictor, "predict_batch", side_effect=RuntimeError("inference")),
+            self.assertRaisesRegex(RuntimeError, "inference"),
+        ):
+            editor.predict()
+        self.assertEqual(data.load_sample(self.root, sid)[2:], original)
+        with patch.object(gui.messagebox, "askyesno", return_value=True):
+            editor.predict()
+        self.assertEqual(editor.meta["review_status"], "pending")
+        self.assertEqual(editor.meta["label_source"], "model_pseudo")
+        self.assertEqual(editor.meta["prelabel"]["previous_review_status"], "reviewed")
+        self.assertEqual(editor.meta["prelabel"]["previous_label_source"], "manual")
+        self.assertEqual(editor.meta["source"], "real")
+        self.assertIn("base", editor.ann)
+        editor.undo()
+        editor.save()
+        self.assertEqual(data.load_sample(self.root, sid)[2:], original)
+        editor.redo()
+        editor.save()
+        self.assertEqual(data.load_sample(self.root, sid)[3]["review_status"], "pending")
+        self.assertEqual(data.validate(self.root), 3)
+
+    def test_repredict_after_fully_erased(self):
+        editor = gui.Editor(self.window, self.root, path=self.images)
+        editor.scale = 1.0
+        editor.offset[:] = 0
+        editor.tool.set(1)
+        editor.press(SimpleNamespace(x=40, y=25))
+        editor.tool.set(4)
+        editor.press(SimpleNamespace(x=40, y=25))
+        editor.release(None)
+        self.assertFalse(any(m.any() for m in editor.masks.values()))
+        self.assertEqual(editor.meta["label_source"], "manual")
+        editor.predictor = SimpleNamespace(
+            predict_batch=lambda batch: [{k: np.ones((80, 120), np.float32) for k in data.LAYERS[:3]}]
+        )
+        with patch.object(gui.messagebox, "askyesno") as confirm:
+            editor.predict()
+            confirm.assert_not_called()
+        self.assertEqual(editor.meta["label_source"], "model_pseudo")
+        editor.undo()
+        self.assertFalse(any(m.any() for m in editor.masks.values()))
+        editor.undo()
+        self.assertTrue(editor.masks["corner"][25, 40])
 
     def test_augment_preview_and_batch(self):
         for path in self.images.glob("*.png"):

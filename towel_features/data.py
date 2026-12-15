@@ -112,9 +112,9 @@ def rasterize(hw, annotation):
         pts = np.rint(points).astype(np.int32)
         layer = "corner" if kind == "corner" else shape.get("layer", "all")
         radius = max(1, round(shape.get("radius", 12)))
-        value = 0 if kind == "eraser" else 255
+        value = 0 if kind in ("eraser", "erase_polygon") else 255
         for key in LAYERS if layer == "all" else [layer]:
-            if kind == "polygon":
+            if kind in ("polygon", "erase_polygon"):
                 cv2.fillPoly(masks[key], [pts], value)
             elif kind == "corner" or len(pts) == 1:
                 cv2.circle(masks[key], tuple(pts[0]), radius, value, -1)
@@ -248,15 +248,23 @@ def auto_label(root, path, parent_sample_id=None, seeds=None):
     return _import(root, path, True, parent_sample_id, seeds)
 
 
-def prelabel(root, sample_id, predictor, threshold=0.5):
+def prediction_masks(rgb, predictor, threshold=0.5):
+    """Compute a proposal without changing the stored annotations."""
     from .geometry import suppress_frame
 
-    rgb, _, _, meta = load_sample(root, sample_id)
     (probs,) = predictor.predict_batch([rgb])
     clean = suppress_frame(probs, threshold)
     masks = {k: (p >= threshold).astype(np.uint8) * 255 for k, p in clean.items()}
     removed = np.maximum.reduce(list(probs.values())) != np.maximum.reduce(list(clean.values()))
     masks["ignore"] = np.uint8(removed) * 255
+    return masks
+
+
+def prelabel(root, sample_id, predictor, threshold=0.5):
+    rgb, _, _, meta = load_sample(root, sample_id)
+    if meta["review_status"] != "unlabeled":
+        raise ValueError("Only unlabeled samples can be prelabelled automatically")
+    masks = prediction_masks(rgb, predictor, threshold)
     meta.update(review_status="pending", label_source="model_pseudo")
     return save_sample(root, rgb, masks, from_masks(masks), meta)
 

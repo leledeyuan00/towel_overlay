@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 from PIL import ImageGrab
@@ -30,9 +31,9 @@ def _capture(window, path):
     image.save(path)
 
 
-def _exercise(root, out, assisted):
+def _exercise(root, out, assisted, checkpoint):
     window = gui.create_window()
-    editor = gui.Editor(window, root, MODEL, path=PHOTO)
+    editor = gui.Editor(window, root, checkpoint, path=PHOTO)
     sid = editor.meta["sample_id"]
     editor.import_files(NEXT)
     editor.open(editor.ids.index(sid))
@@ -50,11 +51,41 @@ def _exercise(root, out, assisted):
         for event in ("<ButtonPress-1>", "<ButtonRelease-1>"):
             canvas.event_generate(event, x=int(a), y=int(b))
 
+    repeated = None
     if assisted:
-        editor.predict()
+        button = next(child for row in editor.side.winfo_children() for child in row.winfo_children()
+                      if isinstance(child, gui.ttk.Button) and child["text"] == "模型预标当前")
+        button.invoke()
         assert editor.meta["label_source"] == "model_pseudo"
         assert editor.meta["review_status"] == "pending"
+        first = data.load_sample(root, sid)
+        assert np.array_equal(first[0], data.read_rgb(PHOTO))
+        assert first[3]["prelabel"]["checkpoint"] == checkpoint.name
+        assert any(first[1][k].any() for k in data.LAYERS[:3])
         _capture(window, out / "prelabel.png")
+        key("KeyPress-5")
+        editor.radius.set(500)
+        for y in (270, 810):
+            for x in (350, 750, 1140):
+                click(x, y)
+        key("Control-s")
+        assert not any(m.any() for m in data.load_sample(root, sid)[1].values())
+        _capture(window, out / "cleared.png")
+        with patch.object(gui.messagebox, "askyesno", return_value=False) as confirm:
+            button.invoke()
+            confirm.assert_not_called()
+        rgb, masks, ann, meta = data.load_sample(root, sid)
+        assert np.array_equal(first[0], rgb) and ann == first[2]
+        assert all(np.array_equal(masks[k], first[1][k]) for k in data.LAYERS)
+        assert meta["source"] == "real" and meta["review_status"] == "pending"
+        assert meta["label_source"] == "model_pseudo" and meta["initial_label_source"] == "model_pseudo"
+        assert meta["prelabel"]["previous_label_source"] == "manual"
+        repeated = dict(device=str(editor.predictor.device), sample_id=sid, size=meta["image_size"],
+                        source=meta["source"], label_source=meta["label_source"],
+                        status=meta["review_status"], prelabel=meta["prelabel"],
+                        pixels={k: int(np.count_nonzero(m)) for k, m in masks.items()},
+                        all_layers_cleared=True, identical_masks=True, identical_rgb=True)
+        _capture(window, out / "repeated.png")
         key("KeyPress-5")
         editor.layer.set("全部（擦除）")
         editor.radius.set(70)
@@ -70,7 +101,8 @@ def _exercise(root, out, assisted):
     key("Return")
     assert editor.ann["shapes"][-1]["side"] == -1
     assert editor.masks["outer"][906, 1100] and editor.masks["inner"][894, 1100]
-    assert not editor.masks["outer"][918, 1100]
+    if not assisted:
+        assert not editor.masks["outer"][918, 1100]
     key("KeyPress-2")
     click(1400, 925)
     click(1394, 351)
@@ -101,16 +133,26 @@ def _exercise(root, out, assisted):
     editor.close()
 
     window = gui.create_window()
-    editor = gui.Editor(window, root, MODEL)
+    editor = gui.Editor(window, root, checkpoint)
     editor.open(editor.ids.index(sid))
     window.update()
     assert editor.ann == annotation and editor.meta["review_status"] == "reviewed"
-    try:
+    with patch.object(gui.messagebox, "askyesno", return_value=False) as confirm:
         editor.predict()
-    except ValueError as exc:
-        assert "保留" in str(exc)
-    else:
-        raise AssertionError("Allowed overwriting a reviewed sample")
+        confirm.assert_called_once()
+    assert editor.ann == annotation and editor.meta["review_status"] == "reviewed"
+    if assisted:
+        original = data.load_sample(root, sid)
+        with patch.object(gui.messagebox, "askyesno", return_value=True) as confirm:
+            editor.predict()
+            confirm.assert_called_once()
+        assert editor.meta["review_status"] == "pending"
+        assert editor.meta["prelabel"]["previous_review_status"] == "reviewed"
+        editor.undo()
+        editor.save()
+        restored = data.load_sample(root, sid)
+        assert original[2:] == restored[2:]
+        assert all(np.array_equal(original[1][k], restored[1][k]) for k in data.LAYERS)
     counts = {k: int(np.count_nonzero(v)) for k, v in editor.masks.items()}
     editor.close()
     check = subprocess.run(
@@ -118,6 +160,8 @@ def _exercise(root, out, assisted):
         capture_output=True, text=True, check=True,
     )
     return dict(simulated_review=True, reopened=True, overwrite_blocked=True, pixels=counts,
+                repeat_prelabel=repeated,
+                reprediction_undo_checked=assisted,
                 initial_source=editor.meta.get("initial_label_source", "none"),
                 label_source=editor.meta["label_source"], validation=check.stdout.strip())
 
@@ -125,12 +169,14 @@ def _exercise(root, out, assisted):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=Path("outputs/annotation_check"))
-    out = parser.parse_args().out
+    parser.add_argument("--checkpoint", type=Path, default=MODEL)
+    args = parser.parse_args()
+    out = args.out
     out.mkdir(parents=True, exist_ok=True)
-    inputs = {str(path): _digest(path) for path in (PHOTO, NEXT, MODEL)}
+    inputs = {str(path): _digest(path) for path in (PHOTO, NEXT, args.checkpoint)}
     with tempfile.TemporaryDirectory() as tmp:
-        manual = _exercise(Path(tmp) / "manual", out, False)
-        assisted = _exercise(Path(tmp) / "assisted", out, True)
+        manual = _exercise(Path(tmp) / "manual", out, False, args.checkpoint)
+        assisted = _exercise(Path(tmp) / "assisted", out, True, args.checkpoint)
     assert all(_digest(Path(path)) == digest for path, digest in inputs.items())
     report = dict(python=platform.python_version(), platform=platform.system(), tk=gui.tk.TkVersion,
                   inputs_sha256=inputs, temporary_edits=True, human_ground_truth=False,

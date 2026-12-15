@@ -32,10 +32,10 @@ def import_frame(root, frame: SimulationFrame):
     """Masks must already exclude invisible material. Paths in metadata are references."""
     rgb = frame.rgb
     sid = data.sample_id(rgb)
-    existing = data.list_ids(root)
-    if sid in existing:
+    # A directory scan per frame is quadratic for large simulation imports.
+    if data._path(root, sid, "metadata").exists():
         raise ValueError(f"Refusing to replace annotations for {sid}")
-    if frame.parent_sample_id is not None and frame.parent_sample_id not in existing:
+    if frame.parent_sample_id is not None and not data._path(root, frame.parent_sample_id, "metadata").is_file():
         raise ValueError("Import the parent frame first")
     masks = {}
     for key in data.LAYERS:

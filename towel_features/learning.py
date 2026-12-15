@@ -37,11 +37,11 @@ def prepare(rgb, size):
 
 
 class TowelDataset(Dataset):
-    def __init__(self, root, ids, config):
+    def __init__(self, root, ids, config, *, cache=True):
         self.root, self.ids, self.config = root, ids, config
         # Eight fp32 planes per sample including the base array of the mask view.
         capacity = 768 * 1024**2 // (config["size"] ** 2 * 8 * 4)
-        self._read = lru_cache(maxsize=capacity)(self._load)
+        self._read = lru_cache(maxsize=capacity)(self._load) if cache else self._load
 
     def __len__(self):
         return len(self.ids)

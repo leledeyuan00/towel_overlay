@@ -1,5 +1,17 @@
 # 开发验证记录
 
+## 2026-12-15：分步流水线与 GPU 按批加载
+
+- [可交接的命令、环境与失败处理](docs/pipeline.md)。新增 doctor、generate、train、evaluate、status、resume。导出有逐帧凭据，审核先写临时数据集，按来源划分后只增强训练组。训练使用 DataLoader、磁盘变体缓存、批量 CUDA 传输和逐轮断点，避免将整个数据集装进显存。
+- 已用 4090 完成 [100 张新单条姿态](outputs/isaac_v10_smoke/INDEX.md) 的生成、训练、评估，主动中断第 16 轮后从第 17 轮续至 35，batch 14 峰值分配 2.03 GiB。[15 张仿真测试](runs/v10_smoke/eval/comparison.json) 结果低于 V9，[实拍](runs/v10_smoke/eval/real.jpg) 密集堆仍有误报。20 张独立复测通过，单进程两轮候选 F1 为零。均不作为正式权重。10000 张仅通过环境预检，未正式跑；未混入多条堆叠数据。
+- `env PATH=/tmp/towel-xvfb-oTQePP/usr/bin:/usr/bin:/bin OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=2 xvfb-run -a .venv/bin/python -B -m unittest discover -s tests -v` 共 120 项，108 通过、12 跳过；`env PXR_WORK_THREAD_LIMIT=4 .cache/usd/bin/python -m unittest tests.test_plush_export -v` 两项通过。
+
+## 2026-12-15：现场预标与 V9 候选
+
+- [训练、对照、命令与失败案例](docs/prelabel_v9.md)。4090 从 ImageNet 初始化训练 ResNet18 U-Net，只用 700 张 V9 训练原图和 700 张训练衍生图。第 21 轮最佳，验证损失 0.15594。150 张仿真测试图按 GUI 预标处理后外带、内带、角区像素 F1 分别 0.825、0.746、0.775。未覆盖默认模型。
+- [六张实拍](runs/prelabel_v9/gui/real.jpg) 只看效果。密集白毛巾堆误报较多，不能推断实拍准确率。未添加人工真值，未改原片或仿真标签。
+- [现场手册](docs/field_annotation.md) 增加分组、训练与盲标分工、擦除与忽略示例。5 连续擦、8 圈选擦，默认全部层；支持单张重新预标、确认整图替换、撤销，批量和命令行只预标未标注图。Linux Tk + Xvfb 全套 106 项，94 项通过、12 项跳过。[CPU 实拍复测](outputs/annotation_check_v9/check.json) 通过。对照脚本首次添加 GUI 模式时缺少拼图参数，补齐后评测与测试通过。未在 Windows 实测。
+
 ## 2026-12-15：V9、现场工具与模板验证
 
 - [新增 1000 个姿态](docs/plush_v9.md)。1287 个候选保留 1000 个不同中面与不同 RGB，525 个近景，239 张全部材料角在画内且遮挡。三通道仿真标注保留待审核状态，按独立来源划分 700/150/150。ZIP 回读 1000 张且 CRC 正常。未替换权重。

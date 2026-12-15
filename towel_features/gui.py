@@ -14,18 +14,21 @@ from PIL import Image, ImageTk
 from .data import (
     COLORS,
     files,
+    from_masks,
     import_image,
     load_sample,
     metadata_index,
     prelabel,
+    prediction_masks,
     rasterize,
     read_json,
     save_sample,
 )
 
 STATUS = {"unlabeled": "未标注", "pending": "待审核", "reviewed": "已审核", "rejected": "已剔除"}
-TOOLS = ("边缘折线", "角点", "多边形", "画笔", "橡皮擦", "忽略区", "选择 / 移动")
-KINDS = ("edge", "corner", "polygon", "brush", "eraser", "polygon")
+TOOLS = ("边缘折线", "角点", "多边形", "画笔", "橡皮擦", "忽略区", "选择 / 移动", "圈选擦除")
+KINDS = ("edge", "corner", "polygon", "brush", "eraser", "polygon", None, "erase_polygon")
+MIN_POINTS = {"polygon": 3, "erase_polygon": 3, "edge": 2}
 LAYERS = {
     "外边缘": "outer",
     "内边缘": "inner",
@@ -114,9 +117,10 @@ def _read_annotation(path, size):
         try:
             kind = shape["type"]
             pts = np.asarray(shape["points"], dtype=float)
-            minimum = {"polygon": 3, "edge": 2}.get(kind, 1)
+            minimum = MIN_POINTS.get(kind, 1)
             if (
-                kind not in KINDS
+                not kind
+                or kind not in KINDS
                 or pts.ndim != 2
                 or pts.shape[1] != 2
                 or len(pts) < minimum
@@ -170,6 +174,7 @@ class Workspace:
         self.canvas = tk.Canvas(window, bg="#18222e", highlightthickness=0, cursor="crosshair")
         self.canvas.pack(fill="both", expand=True)
         self.mode = tk.StringVar(window, "叠加")
+        self.stroke_masks = None
         self.alpha = tk.DoubleVar(window, 0.55)
         self.show = {k: tk.BooleanVar(window, True) for k in COLORS}
         self.rgb = None
@@ -254,9 +259,10 @@ class Workspace:
             if mode == "标签":
                 image[:] = 0
             ink = image.copy()
+            masks = self.stroke_masks or self.masks
             for key, color in COLORS.items():
                 if self.show[key].get():
-                    mask = cv2.warpAffine(self.masks[key], matrix, size, flags=cv2.INTER_NEAREST)
+                    mask = cv2.warpAffine(masks[key], matrix, size, flags=cv2.INTER_NEAREST)
                     ink[mask != 0] = color
             alpha = 1 if mode == "标签" else self.alpha.get()
             image = cv2.addWeighted(ink, alpha, image, 1 - alpha, 0)
@@ -298,7 +304,7 @@ class Editor(Workspace):
         tools.pack(fill="x")
         for i, name in enumerate(TOOLS):
             ttk.Radiobutton(
-                tools, variable=self.tool, value=i, text=f"{i + 1}  {name}", command=self.cancel
+                tools, variable=self.tool, value=i, text=f"{i + 1}  {name}"
             ).grid(row=i // 2, column=i % 2, sticky="w", padx=6, pady=2)
         bar = row(self.side)
         ttk.Combobox(
@@ -339,6 +345,7 @@ class Editor(Workspace):
         self.canvas.bind("<ButtonPress-1>", self.press)
         self.canvas.bind("<B1-Motion>", self.move)
         self.canvas.bind("<ButtonRelease-1>", self.release)
+        self.tool.trace_add("write", self.tool_changed)
         window.bind("<KeyPress>", self.key)
         window.bind("<Control-s>", lambda _: self.save())
         window.bind("<Control-z>", lambda _: self.undo())
@@ -352,13 +359,19 @@ class Editor(Workspace):
         else:
             self.message.set("请先导入单张图片或一个图片目录")
 
+    def tool_changed(self, *_):
+        self.cancel()
+        if self.tool.get() in (4, 7):
+            self.layer.set("全部（擦除）")
+        elif self.layer.get() == "全部（擦除）":
+            self.layer.set("外边缘")
+
     def key(self, event):
         if isinstance(event.widget, (ttk.Spinbox, ttk.Combobox)):
             return
         k = event.keysym
-        if k in tuple("1234567"):
+        if k in tuple("12345678"):
             self.tool.set(int(k) - 1)
-            self.cancel()
         elif k == "x":
             self.inward.set(-self.inward.get())
             self.guides()
@@ -503,7 +516,9 @@ class Editor(Workspace):
         self.future.clear()
 
     def undo(self):
-        if self.points:
+        if self.stroke_masks is not None:
+            self.cancel()
+        elif self.points:
             self.points.pop()
             self.guides()
         elif self.history:
@@ -535,22 +550,26 @@ class Editor(Workspace):
                 self.change(ann)
 
     def predict(self, batch=False):
-        if self.rgb is None or not self.leave():
+        if self.rgb is None:
             return
-        index = metadata_index(self.root)
-        targets = [sid for sid, m in index.items() if m["review_status"] == "unlabeled"]
-        if not batch:
-            sid = self.meta["sample_id"]
-            if (
-                self.meta["review_status"] in ("reviewed", "rejected")
-                or self.meta["label_source"] == "manual"
-            ):
-                raise ValueError("保留已审核、剔除或人工改过的标签")
-            if sid not in targets and not messagebox.askyesno(
-                "重新预测", "用预测结果替换当前待审核标签？"
+        status = self.meta["review_status"]
+        if not batch and (
+            status in ("reviewed", "rejected") or any(m.any() for m in self.masks.values())
+        ):
+            if not messagebox.askyesno(
+                "替换当前图的标注？",
+                f"当前状态：{STATUS[status]}。重新预标会替换当前图片的全部标注和忽略区，"
+                "并保存为待审核。切图或关闭前可按 Ctrl+Z 撤销。是否继续？",
+                default=messagebox.NO,
             ):
                 return
-            targets = [sid]
+        if not self.leave():
+            return
+        if batch:
+            index = metadata_index(self.root)
+            targets = [sid for sid, m in index.items() if m["review_status"] == "unlabeled"]
+        else:
+            targets = [self.meta["sample_id"]]
         if not targets:
             self.message.set("没有未标注的样本")
             return
@@ -560,6 +579,18 @@ class Editor(Workspace):
             from .learning import Predictor
 
             self.predictor = Predictor(self.checkpoint)
+        if not batch:
+            masks = prediction_masks(self.rgb, self.predictor)
+            meta = dict(self.meta, label_source="model_pseudo", review_status="pending")
+            meta["prelabel"] = {
+                "checkpoint": self.checkpoint.name,
+                "previous_label_source": self.meta["label_source"],
+                "previous_review_status": status,
+            }
+            self.apply(from_masks(masks), meta, self.history)
+            self.future.clear()
+            self.save()
+            return
         try:
             for i, sid in enumerate(targets, 1):
                 self.message.set(f"预测中  {i}/{len(targets)}   {sid}")
@@ -603,8 +634,10 @@ class Editor(Workspace):
         if kind == "corner":
             return {"radius": dimensions(self.radius)}
         layer = LAYERS[self.layer.get()]
-        if kind != "eraser" and layer == "all":
+        if kind not in ("eraser", "erase_polygon") and layer == "all":
             raise ValueError("仅橡皮擦可选择全部图层")
+        if kind == "erase_polygon":
+            return {"layer": layer}
         return {"layer": layer, "radius": dimensions(self.radius)}
 
     def update_selected(self):
@@ -624,10 +657,33 @@ class Editor(Workspace):
 
     def cancel(self):
         self.points, self.drag = [], None
-        self.guides()
+        if self.stroke_masks is not None:
+            self.stroke_masks = None
+            self.draw()
+        else:
+            self.guides()
+
+    def stroke(self, point):
+        # Preview the continuous stroke separately from the last committed masks:
+        # autosave can fire while the pointer is still down.
+        tool = self.tool.get()
+        params = self.params(KINDS[tool])
+        layer, radius = params["layer"], params["radius"]
+        keys = COLORS if layer == "all" else [layer]
+        if self.stroke_masks is None:
+            self.stroke_masks = self.masks.copy()
+            for key in keys:
+                self.stroke_masks[key] = self.masks[key].copy()
+        start = self.points[-1] if self.points else point
+        for key in keys:
+            cv2.line(self.stroke_masks[key], start, point, 0 if tool == 4 else 255, 2 * radius)
+        self.points.append(point)
+        self.draw()
 
     def position(self, event):
         point = np.rint(([event.x, event.y] - self.offset) / self.scale).astype(int)
+        if self.stroke_masks is not None:
+            return np.clip(point, 0, np.array(self.rgb.shape[1::-1]) - 1).tolist()
         if self.rgb is not None and np.all(point >= 0) and np.all(point < self.rgb.shape[1::-1]):
             return point.tolist()
 
@@ -651,6 +707,9 @@ class Editor(Workspace):
             self.select(-1)
             return
         self.select(-1)
+        if self.tool.get() in (3, 4):
+            self.stroke(point)
+            return
         self.points.append(point)
         if self.tool.get() == 1:
             self.finish()
@@ -664,12 +723,17 @@ class Editor(Workspace):
             i, j = self.drag
             self.points = self.ann["shapes"][i]["points"].copy()
             self.points[j] = point
-        elif self.tool.get() in (3, 4) and self.points and point != self.points[-1]:
-            self.points.append(point)
+        elif self.stroke_masks is not None and point != self.points[-1]:
+            self.stroke(point)
+            return
         self.guides()
 
     def release(self, event):
-        if self.drag or self.tool.get() in (3, 4):
+        if self.stroke_masks is not None and event is not None:
+            point = self.position(event)
+            if point is not None and point != self.points[-1]:
+                self.points.append(point)
+        if self.drag or self.stroke_masks is not None:
             self.finish()
         self.drag = None
 
@@ -689,11 +753,12 @@ class Editor(Workspace):
             return
         tool = self.tool.get()
         kind = KINDS[tool]
-        if len(self.points) < {"edge": 2, "polygon": 3}.get(kind, 1):
+        if len(self.points) < MIN_POINTS.get(kind, 1):
             self.message.set("边缘至少两个点，多边形至少三个点")
             return
         params = {"layer": "ignore"} if tool == 5 else self.params(kind)
         shapes.append(dict(type=kind, points=self.points, **params))
+        self.stroke_masks = None
         self.change(dict(self.ann, shapes=shapes))
 
     def guides(self):
@@ -711,8 +776,15 @@ class Editor(Workspace):
         if not points:
             return
         pts = np.array(points) * self.scale + self.offset
+        if self.stroke_masks is not None:
+            x, y = pts[-1]
+            r = dimensions(self.radius) * self.scale
+            c.create_oval(x - r, y - r, x + r, y + r, outline="#ed5076", width=2, tags="guide")
+            return
         if len(pts) >= 2:
             c.create_line(*pts.flat, fill="#ed5076", width=2, tags="guide")
+            if len(pts) >= 3 and self.tool.get() == 7:
+                c.create_line(*pts[-1], *pts[0], fill="#ed5076", dash=(5, 3), tags="guide")
             if self.tool.get() == 0 or (selected and selected["type"] == "edge"):
                 for a, b in itertools.pairwise(pts):
                     center = (a + b) / 2

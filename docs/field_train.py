@@ -22,7 +22,7 @@ def generate(root, out, ids, repeats):
     for i, sid in enumerate(ids):
         rgb, masks, _, meta = data.load_sample(root, sid)
         revision = data.annotation_digest(root, sid)
-        ref = root / meta["simulation"]["instance_map"]
+        ref = root / (meta.get("instance_id") or meta["simulation"]["instance_map"])
         foreground = cv2.imread(str(ref), cv2.IMREAD_GRAYSCALE)
         if foreground is None:
             raise FileNotFoundError(ref)
@@ -35,7 +35,10 @@ def generate(root, out, ids, repeats):
             records.append(dict(file=filename, parent_sample_id=sid, parent_annotation=revision,
                                 source="augmented", label_source="simulation",
                                 review_status=meta["review_status"], seed=seed, replace=replace))
-            if j < 4 and i in (0, 20, 40, 60):
+            if repeats == 1 and i < 16:
+                tile = ImageOps.contain(Image.fromarray(img), (348, 278))
+                sheet.paste(tile, (354 * (i % 4), 285 * (i // 4)))
+            elif repeats > 1 and j < 4 and i in (0, 20, 40, 60):
                 tile = ImageOps.contain(Image.fromarray(img), (348, 278))
                 sheet.paste(tile, (354 * j + (354 - tile.width) // 2,
                                    285 * (i // 20) + (285 - tile.height) // 2))

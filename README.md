@@ -4,11 +4,28 @@
 
 **先看结果**　[7 张对比总览](outputs/overview.jpg) · [21 张逐图索引](outputs/INDEX.md) · [6 张现场参考图对比](outputs/real.jpg) · [训练曲线](runs/loss.png) · [测试指标](runs/test.json) · [进度与失败案例](PROJECT_STATUS.md)
 
+## 本机分步流程
+
+[运行与交接手册](docs/pipeline.md) · [100 张新姿态](outputs/isaac_v10_smoke/overview.jpg) · [仿真对照](runs/v10_smoke/eval/test.jpg) · [实拍对照](runs/v10_smoke/eval/real.jpg)
+
+本机 Linux 已验证 100 张和 20 张两个独立版本。万张示例尚未正式运行。每条命令单独执行，检查成功再继续。生成需要用户已接受 NVIDIA EULA 并授权使用现有仿真环境。单条厚毛巾流程，不调用图片 API。
+
+```bash
+./pipeline.sh doctor --count 10000
+export OMNI_KIT_ACCEPT_EULA=YES
+./pipeline.sh generate --version v10 --count 10000 --seed 10231
+./pipeline.sh train --version v10 --epochs 50 --batch-size 14 --workers 4
+./pipeline.sh evaluate --version v10
+```
+
+用 `./pipeline.sh status --version v10` 查看当前阶段。中断后使用 `./pipeline.sh resume --version v10`，只恢复原任务。按批传输数据至 GPU，不预装整个数据集。旧数据与权重不会被新版本替换。
+
 ## V9 与现场采集
 
 - [现场采集与标注手册](docs/field_annotation.md) · [实拍工具截图](outputs/annotation_check/manual.png) · [检查记录](outputs/annotation_check/check.json)。同一堆的连拍和不同角度归为一组；单独留出不看模型预测的人工验证集。
 - [平铺模板长短边实验](docs/template_edges.md) · [四角顺序](outputs/template_edges/flat.jpg) · [实拍结果](outputs/template_edges/real.jpg)。基于局部包边间距，证据不足返回未知，不改变 RGB 网络。
-- [新姿态总览](outputs/isaac_v9/overview.jpg) · [1000 张原图](outputs/isaac_v9/rgb_1000.zip) · [逐张标注](outputs/isaac_v9/INDEX.md) · [生成与验收](docs/plush_v9.md)。本批一姿态一张，仿真待审，未训练。
+- [新姿态总览](outputs/isaac_v9/overview.jpg) · [1000 张原图](outputs/isaac_v9/rgb_1000.zip) · [逐张标注](outputs/isaac_v9/INDEX.md) · [生成与验收](docs/plush_v9.md)。一姿态一张，仿真标签待审，按 700/150/150 划分。
+- [V9 预标训练与复测](docs/prelabel_v9.md) · [六张实拍对比](runs/prelabel_v9/gui/real.jpg) · [仿真测试对比](runs/prelabel_v9/gui/test.jpg)。另训的候选在 V9 仿真集上有明显改善，但密集实拍堆叠误报多。未替换默认权重。已有开发项目可运行 `.venv/bin/python -m towel_features annotate --root field/dev --checkpoint runs/prelabel_v9/resnet/best.pt`，再点“模型预标当前”。请换成实际开发根；独立人工验证和测试不预标。
 
 ## V8 实景增强与测速
 
@@ -123,8 +140,8 @@ Move-Item -LiteralPath resnet18-f37072fd.pth -Destination .cache/torch/hub/check
 
 - 想继续审核当前数据，运行 `& $py -m towel_features annotate`。工具按状态筛选，支持文件、文件夹和标注 JSON 导入，原图、标签、叠加视图，图层开关和透明度。
 - 沿可见物理边逐点单击，用 X 翻转内侧，Enter 结束。选择已有折线可改两条带的宽度或方向。遮挡处断开，局部另起一段。灰色忽略区不会参与训练。在灰色区域补标时先用橡皮擦清除对应忽略层。
-- 数字 1 到 7 对应边缘、角点、多边形、画笔、橡皮擦、忽略区域和顶点移动。滚轮缩放，右键平移，A/D 翻页，Esc 取消，Ctrl+Z/Y 撤销重做，Ctrl+S 保存。自动保存延时 800 毫秒。
-- 模型预标当前图或全部未标注图后，以栅格层为底，用画笔、橡皮擦和几何图形修正，最后点击通过审核或剔除。人工修改与已审核样本有覆盖保护。只使用人工审核数据时加 `split --reviewed-only`，须有足够的独立来源。
+- 数字 1 到 8 对应边缘、角点、多边形、画笔、拖动橡皮擦、忽略区域、顶点移动和圈选擦除。5 和 8 默认擦全部层（含隐藏层、忽略区），可改成单层；圈选后 Enter 确认。滚轮缩放，右键平移，A/D 翻页，Esc 取消，Ctrl+Z/Y 撤销重做，Ctrl+S 保存。自动保存延时 800 毫秒。
+- 模型预标后，用画笔、橡皮擦和几何图形修正，检查整图后通过审核或剔除。单图可在清空后重新预标；还有标记、已审核或剔除时须确认整图替换，切图或关闭前能撤销。批量只处理未标注样本。`split --reviewed-only` 仅限制审核状态，不保证没有模型参与。
 - 对新图片可用不同的 `--root` 与本轮数据隔离。下面用已有照片演示新数据导入，换成现场拍摄目录即可。
 
 ```powershell

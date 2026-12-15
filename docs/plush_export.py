@@ -181,7 +181,24 @@ def export(root, count, source=Path("outputs/mesh_v2_rerun")):
                         or records[i]["scene_sha256"] != digest(path)):
                     raise ValueError(f"Existing frame {i} has changed; choose a fresh output")
                 continue
-            if path.exists() or (root / f"captures/{i:03}.json").exists():
+            temp = path.with_suffix(".tmp.usdc")
+            receipt = path.parent / ".verified" / f"{i:03}.json"
+            if (root / f"captures/{i:03}.json").exists():
+                raise ValueError(f"Untracked scene or capture: {path}")
+            if receipt.exists():
+                # The process may have stopped on either side of the USD rename,
+                # before the combined manifest was committed.
+                saved = data.read_json(receipt)
+                candidate = path if path.exists() else temp
+                if (any(saved.get(k) != v for k, v in record.items())
+                        or not candidate.is_file() or candidate.is_symlink()
+                        or saved["scene_sha256"] != digest(candidate)):
+                    raise ValueError(f"Interrupted frame {i} has changed; choose a fresh output")
+                if candidate == temp:
+                    temp.rename(path)
+                records.append(saved)
+                continue
+            if path.exists() or path.is_symlink():
                 raise ValueError(f"Untracked scene or capture: {path}")
             with np.load(physical, allow_pickle=False) as archive:
                 shell, faces, uv = (archive[k] for k in ("shell", "triangles", "uv"))
@@ -192,12 +209,13 @@ def export(root, count, source=Path("outputs/mesh_v2_rerun")):
                     or not np.isfinite(shell).all() or not np.isfinite(uv).all()):
                 raise ValueError(f"Invalid plush mesh: {physical}")
             stage = _build(shell, faces, uv, camera, background, record["light_seed"])
-            temp = path.with_suffix(".tmp.usdc")
             if not stage.GetRootLayer().Export(str(temp)):
                 raise OSError(path)
             error = _verify(temp, shell, faces, uv, camera)
+            saved = dict(record, max_reprojection_error_px=error, scene_sha256=digest(temp))
+            data.write_json(receipt, saved)
             temp.replace(path)
-            records.append(dict(record, max_reprojection_error_px=error, scene_sha256=digest(path)))
+            records.append(saved)
             if (i + 1) % 100 == 0:
                 print(f"Exported {i+1} plush scenes", flush=True)
     finally:

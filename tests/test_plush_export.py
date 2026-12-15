@@ -56,6 +56,13 @@ class PlushExportTests(unittest.TestCase):
             self.assertEqual(before, [path.stat().st_mtime_ns for path in paths])
             records = data.read_json(root / "scenes.json")
             self.assertEqual([r["background"] for r in records], list(SURFACES))
+            # Hard stops on either side of the verified USD rename.
+            data.write_json(root / "scenes.json", records[:1])
+            pending = root / "scenes/002.usdc"
+            pending.rename(pending.with_suffix(".tmp.usdc"))
+            export(root, len(SURFACES), source)
+            self.assertEqual(records, data.read_json(root / "scenes.json"))
+            self.assertTrue(pending.exists())
             for i, row in enumerate(records):
                 shell, faces, camera = poses[i]
                 self.assertEqual(row["stack_id"], i)
@@ -69,6 +76,13 @@ class PlushExportTests(unittest.TestCase):
                 np.testing.assert_array_equal(mesh.GetFaceVertexIndicesAttr().Get(), faces.ravel())
             data.write_json(root / "physics/000.json", dict(camera=camera, background="warm_table"))
             with self.assertRaisesRegex(ValueError, "Existing frame"):
+                export(root, 1, source)
+            data.write_json(root / "scenes.json", [])
+            with self.assertRaisesRegex(ValueError, "Interrupted frame"):
+                export(root, 1, source)
+            receipt = root / "scenes/.verified/000.json"
+            receipt.rename(receipt.with_suffix(".saved"))
+            with self.assertRaisesRegex(ValueError, "Untracked scene"):
                 export(root, 1, source)
             Image.fromarray(atlas).save(root / "normal.png")
             with self.assertRaisesRegex(ValueError, "Existing textures"):
