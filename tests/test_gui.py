@@ -101,6 +101,23 @@ class GuiTests(unittest.TestCase):
         self.assertEqual(editor.filter.current(), 4)
         self.assertEqual(editor.meta["review_status"], "rejected")
 
+    def test_rejected_unlabeled_sample_cannot_skip_annotation(self):
+        editor = gui.Editor(self.window, self.root, path=self.images)
+        editor.review("rejected")
+        editor.step(1)
+        editor.step(-1)
+        for state in ("reviewed", "pending"):
+            with self.assertRaisesRegex(ValueError, "请先完成标注"):
+                editor.review(state)
+        self.assertEqual(editor.meta["review_status"], "rejected")
+        editor.scale = 1.0
+        editor.offset[:] = 0
+        editor.tool.set(1)
+        editor.press(SimpleNamespace(x=40, y=20))
+        self.assertEqual(editor.meta["review_status"], "pending")
+        editor.review("reviewed")
+        self.assertEqual(editor.meta["review_status"], "reviewed")
+
     def test_wrong_annotation_does_not_replace_labels(self):
         editor = gui.Editor(self.window, self.root, path=self.images)
         path = self.images / "external.json"
@@ -154,6 +171,23 @@ class GuiTests(unittest.TestCase):
         self.assertFalse(editor.dirty)
         _, masks, ann, meta = data.load_sample(self.root, editor.meta["sample_id"])
         self.assertEqual(meta["label_source"], "manual")
+        self.assertEqual(meta["initial_label_source"], "model_pseudo")
+        self.assertEqual(meta["review_status"], "pending")
+        editor.undo()
+        self.assertEqual(editor.meta["label_source"], "model_pseudo")
+        editor.redo()
+        editor.review("reviewed")
+        editor.step(1)
+        editor.step(-1)
+        self.assertEqual(editor.meta["review_status"], "reviewed")
+        self.assertEqual(editor.meta["initial_label_source"], "model_pseudo")
+        editor.scale = 1.0
+        editor.offset[:] = 0
+        editor.tool.set(1)
+        editor.press(SimpleNamespace(x=10, y=10))
+        self.assertEqual(editor.meta["review_status"], "pending")
+        self.assertEqual(editor.meta["initial_label_source"], "model_pseudo")
+        editor.save()
         self.assertIn("base", ann)
         self.assertFalse(masks["outer"][10, 10])
         self.assertTrue(masks["inner"][10, 10])

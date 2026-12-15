@@ -6,7 +6,7 @@ import platform
 import sys
 from pathlib import Path
 
-from . import augmentation, data, inference
+from . import augmentation, data, inference, mesh_dataset
 
 
 def doctor(args):
@@ -83,6 +83,7 @@ def main():
             p.add_argument("--reviewed-only", action="store_true")
     augmentation.add_commands(sub)
     inference.add_commands(sub)
+    mesh_dataset.add_commands(sub)
     # Defer heavy frameworks to the selected command.
     if sys.argv[1:2] and sys.argv[1] in {"train", "evaluate"}:
         from . import learning

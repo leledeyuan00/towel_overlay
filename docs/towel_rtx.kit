@@ -1,0 +1,40 @@
+[package]
+title = "Towel RTX"
+version = "1.0.0"
+
+[dependencies]
+"omni.kit.renderer.core" = {}
+"omni.hydra.rtx" = {}
+"omni.rtx.settings.core" = {}
+"omni.hydra.engine.stats" = {}
+"omni.kit.viewport.window" = {}
+"omni.usd" = {}
+"omni.replicator.core" = {}
+
+[settings]
+app.asyncRendering = false
+app.renderer.skipWhileMinimized = false
+app.renderer.resolution.width = 640
+app.renderer.resolution.height = 640
+app.window.enabled = false
+app.window.hideUi = true
+app.fastShutdown = true
+app.exts.registryEnabled = false
+app.gatherRenderResults = true
+app.settings.fabricDefaultStageFrameHistoryCount = 3
+app.vulkan = true
+exts."omni.kit.renderer.core".present.enabled = false
+omni.replicator.asyncRendering = false
+renderer.multiGpu.enabled = false
+renderer.activeGpu = 0
+renderer.gpuEnumeration.glInterop.enabled = false
+rtx.rendermode = "RealTimePathTracing"
+persistent.rtx.modes.pt.enabled = false
+persistent.rtx.modes.rt2.enabled = true
+persistent.rtx.modes.minimal.enabled = false
+persistent.rtx.modes.rt.enabled = false
+rtx.hydra.mdlMaterialWarmup = true
+rtx-transient.dlssg.enabled = false
+rtx.materialDb.syncLoads = true
+rtx.hydra.materialSyncLoads = true
+omni.kit.plugin.syncUsdLoads = true

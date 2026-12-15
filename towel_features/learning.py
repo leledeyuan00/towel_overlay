@@ -94,7 +94,7 @@ def pretrained_path():
 
 
 class ResNetUNet(nn.Module):
-    def __init__(self, weights=None):
+    def __init__(self, weights=None, context=None):
         super().__init__()
         net = resnet18(weights=None)
         if weights:
@@ -117,11 +117,14 @@ class ResNetUNet(nn.Module):
             ]
         )
         self.head = nn.Conv2d(32, len(CHANNELS), 1)
+        self.context = context
 
     def forward(self, image):
         x, skips = image, []
-        for stage in self.encoder:
+        for i, stage in enumerate(self.encoder):
             x = stage(x)
+            if i == 3 and self.context is not None:
+                x = x + self.context(image, x.shape[-2:])
             skips.append(x)
         for block, skip in zip(self.decoder, skips[-2::-1]):
             x = block(x, skip)
@@ -165,6 +168,10 @@ class Predictor:
         checkpoint = load_checkpoint(checkpoint_path)
         self.size = checkpoint["config"]["size"]
         self.model = ResNetUNet()
+        if checkpoint["config"].get("architecture") == "resnet18_dinov2_small":
+            from .dino import DinoContext
+
+            self.model.context = DinoContext()
         self.model.load_state_dict(checkpoint["model"])
         self.model.to(self.device).eval()
 

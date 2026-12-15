@@ -4,7 +4,75 @@
 
 **先看结果**　[7 张对比总览](outputs/overview.jpg) · [21 张逐图索引](outputs/INDEX.md) · [6 张现场参考图对比](outputs/real.jpg) · [训练曲线](runs/loss.png) · [测试指标](runs/test.json) · [进度与失败案例](PROJECT_STATUS.md)
 
-## 在当前电脑直接运行
+## V9 与现场采集
+
+- [现场采集与标注手册](docs/field_annotation.md) · [实拍工具截图](outputs/annotation_check/manual.png) · [检查记录](outputs/annotation_check/check.json)。同一堆的连拍和不同角度归为一组；单独留出不看模型预测的人工验证集。
+- [平铺模板长短边实验](docs/template_edges.md) · [四角顺序](outputs/template_edges/flat.jpg) · [实拍结果](outputs/template_edges/real.jpg)。基于局部包边间距，证据不足返回未知，不改变 RGB 网络。
+- [新姿态总览](outputs/isaac_v9/overview.jpg) · [1000 张原图](outputs/isaac_v9/rgb_1000.zip) · [逐张标注](outputs/isaac_v9/INDEX.md) · [生成与验收](docs/plush_v9.md)。本批一姿态一张，仿真待审，未训练。
+
+## V8 实景增强与测速
+
+[增强图](outputs/field_v8/examples.jpg) · [实拍对比](runs/field_v8/real.jpg) · [留出集对比](runs/field_v8/test.jpg) · [训练、测速与接入](docs/field_v8.md)
+
+仅从 V5 训练集扩出 1008 张衍生图。较 V7 基线，桌面及补边误报减少，但角点召回下降，未覆盖默认权重。RTX 4090 固定尺寸推理可选 `FastPredictor`，1440×1080 实拍回放的 CPU 输入输出中位数为 2.87 ms，GPU 常驻为 1.32 ms。未计相机采集和下游处理。
+
+## V7 仅用 V5 训练
+
+[三次对照与复现](docs/v5_training.md) · [V5 测试对比](runs/compare_v7/43/test.jpg) · [实拍对比](runs/compare_v7/43/real.jpg) · [指标汇总](runs/compare_v7/summary.json)
+
+仅用 V5 的待审仿真标注训练，不混入 V2、V3、V4、V6 或实拍。三次重复中，冻结 DINOv2-S 的残差特征使内外边平均 F1 小幅提高，但角点不稳定，推理变慢。实拍仍有明显漏检和误报，暂不替换旧推理权重。
+
+## V6 毛巾堆预览
+
+[20 张总览](outputs/isaac_v6_piles/overview.jpg) · [逐张查看](outputs/isaac_v6_piles/INDEX.md) · [RGB 原图](outputs/isaac_v6_piles/rgb_20.zip) · [几何抽查](outputs/isaac_v6_piles/diagnostics.json) · [复现命令](docs/piles.md)
+
+10、20、40、70、100 条各 4 次独立落堆，只拍毛巾和承载面。每张取仿真第 6 秒的终态。翻滚仅用于后台形变。粒子接触无法完全阻止布面穿插，当前只看外观，不生成训练标注。
+
+## V5 烘干后形态
+
+[实拍与渲染对照](outputs/isaac_v5/reference.jpg) · [新图总览](outputs/isaac_v5/overview.jpg) · [无角样例](outputs/isaac_v5/no_corners.jpg) · [逐图索引](outputs/isaac_v5/INDEX.md) · [120 张 RGB](outputs/isaac_v5/rgb_120.zip) · [40 张无角 RGB](outputs/isaac_v5/no_corners_40.zip) · [复现与筛选](docs/tumble.md)
+
+参考本地 `pics/towel_tem/non-corner.jpg` 的大片布面和斜向翻边，生成松散、局部包角、聚成团三类单条毛巾。没有规则卷轴、持续保形弹簧或篮筐。每个终态两视角，黑带、绿带、白桌面轮换。仅 RGB 为模型输入，标签为待审核仿真数据。
+
+## V4 落体与堆叠
+
+[三条毛巾落体视频](outputs/isaac_v4/drop_preview/drop.mp4) · [300 张图索引](outputs/isaac_v4/INDEX.md) · [物理与标注复核](docs/stack_physics.md)
+
+V4 的固定卷形过于平行，保留作历史对照，不并入 V5。V4 未用于训练。
+
+## V3 本机 RTX 渲染
+
+[100 张渲染总览](outputs/isaac_v3/overview.jpg) · [逐张 RGB、标签与叠加](outputs/isaac_v3/INDEX.md) · [100 张 PNG 压缩包](outputs/isaac_v3/rgb_100.zip) · [验收报告](outputs/isaac_v3/audit.json)
+
+RTX 4090 已跑通 Isaac Sim 6.2 Kit 的静态实时路径追踪。[安装与复现](docs/isaac_render.md)。Maillage 网格经拓扑匹配后复用 V2 的形变、实拍纹理和相机，通过同帧实例 ID 校验投影。[场景清单](outputs/isaac_v3/scenes.json) 记录原始 ID、相机和投影回读误差。这批数据是 V2 同源场景的新外观，并非新增 100 个独立场景。
+
+## V2 网格合成
+
+[五种形变与旧轮廓法对照](outputs/mesh_v2_rerun/audit/page_01.jpg) · [角点遮挡示例](outputs/mesh_v2_rerun/audit/page_04.jpg) · [100 张验收](outputs/mesh_v2_rerun/audit/check_100.json) · [Maillage 平铺和折叠](outputs/maillage_v2/comparison.png) · [Sculta 与 Maillage 复测](docs/v2_references.md)
+
+本地 CPU 渲染，不调用图片 API。安装下文的项目环境即可，主流程不依赖 Maillage 或 Sculta。保留在 `pics/towel_tem` 内的 `Weixin Image_20261214154541_39_140.jpg`（1414×960）和 `20261213-221050.jpg`（1440×1080）用于提取纹理，裁剪坐标只适用于这两张原图。迁移时要另带照片，Git 不跟踪它们。
+
+在根目录运行，换成空的输出目录。Linux 将解释器换成 `.venv/bin/python`。已有数据只需运行检查或标注命令，复跑版本在 `outputs/mesh_v2_rerun`。
+
+```powershell
+$py = ".\.venv\Scripts\python.exe"
+$root = "outputs/mesh_new"
+& $py -m towel_features generate-mesh --root $root --count 20 --seed 42 --size 640
+& $py -m towel_features validate-mesh --root $root
+# 检查 audit/page_01.jpg 至 page_04.jpg 后，扩至总数 100
+& $py -m towel_features generate-mesh --root $root --count 100 --seed 42 --size 640
+& $py -m towel_features split --root $root --source simulation --seed 42
+& $py -m towel_features validate-dataset --root $root
+& $py -m towel_features evaluate --root $root --checkpoint checkpoints/best.pt --device cpu --output "$root/audit/baseline_model.json"
+& $py -m towel_features annotate --root $root
+```
+
+- 每 5 张依次为波浪、细褶、局部折叠、扭转、悬垂。`--count` 为总量，`--size` 允许 192 至 1280。超过 20 张须同目录有匹配的 20 张报告。只在相同配置、无划分、样本仍能回放时追加。每帧完成后更新清单；中断在两帧之间可用相同目标总量继续。已划分的数据要另建目录重跑。
+- `mesh_config.json` 记录种子、样本顺序、纹理来源及摘要。`topology.json` 存放四角、四条边与缝线的 ID 和顶点序列；每个 `meshes/*.npz` 存放米制 xyz、三角面 faces 和材料 uv。相机、光照种子、形变、可见角及边带计数在 `metadata/*.json` 的 `simulation` 中。训练只读 RGB，长短边不作为类别。
+- 同一正交相机按 Z-buffer 最近面采样纹理及 UV。距材料边界 0 至 10 mm 为 outer，10 至 20 mm 为 inner，能看到角尖时取 20 mm 内的可见角邻域，可与边带重叠。这些是合成假设，缝纫线位置与训练带宽分开定义。标签使用现有四层 PNG、可编辑栅格底图、`labeled/` 和 `overlays/`。来源标为 `simulation`，状态为 `pending`，不等于人工真值或物理仿真。
+- `validate-mesh` 用于原始生成集：检查固定连接、UV、拉伸、退化、自交、桌面穿透、逐像素 RGB 与掩码回放，并按投影层数抽样独立射线。严格回放依赖相同平台及库版本。异机检查、人工编辑或增强后请用 `validate-dataset`，按来源重建划分及训练集增强，留存原始生成集供对照。
+
+## 在原 Windows 电脑直接运行
 
 在项目根目录打开 PowerShell。当前目录已包含虚拟环境、数据和权重。以下示例使用变量 `$py`，每次新开终端时先设置一次。也可直接输入 `.\.venv\Scripts\python.exe`。
 
@@ -51,7 +119,7 @@ Move-Item -LiteralPath resnet18-f37072fd.pth -Destination .cache/torch/hub/check
 
 ## 数据与标注
 
-本轮的 [100 张 AI 原图](pics/generated) 来自 Codex 内置 image_gen，完整提示词、场景与参考照片名见 [生成记录](runs/generation.json)。同名 JSON 也保存在每张 PNG 旁边。现场参考照片位于 [pics/towel_tem](pics/towel_tem)。可先检查 [数据规范和外观判断](docs/labels.md)。
+首轮的 [100 张 AI 原图](pics/generated) 来自 Codex 内置 image_gen，完整提示词、场景与参考照片名见 [生成记录](runs/generation.json)。同名 JSON 也保存在每张 PNG 旁边。现场参考照片位于 [pics/towel_tem](pics/towel_tem)。可先检查 [数据规范和外观判断](docs/labels.md)。
 
 - 想继续审核当前数据，运行 `& $py -m towel_features annotate`。工具按状态筛选，支持文件、文件夹和标注 JSON 导入，原图、标签、叠加视图，图层开关和透明度。
 - 沿可见物理边逐点单击，用 X 翻转内侧，Enter 结束。选择已有折线可改两条带的宽度或方向。遮挡处断开，局部另起一段。灰色忽略区不会参与训练。在灰色区域补标时先用橡皮擦清除对应忽略层。

@@ -496,7 +496,10 @@ class Editor(Workspace):
         self.schedule()
 
     def change(self, ann):
-        self.apply(ann, dict(self.meta, label_source="manual", review_status="pending"), self.history)
+        meta = dict(self.meta, label_source="manual", review_status="pending")
+        if self.meta["label_source"] not in ("none", "manual"):
+            meta.setdefault("initial_label_source", self.meta["label_source"])
+        self.apply(ann, meta, self.history)
         self.future.clear()
 
     def undo(self):
@@ -513,7 +516,9 @@ class Editor(Workspace):
     def review(self, state):
         if self.rgb is None or self.points:
             return
-        if state != "rejected" and self.meta["review_status"] == "unlabeled":
+        if state != "rejected" and (
+            self.meta["review_status"] == "unlabeled" or self.meta["label_source"] == "none"
+        ):
             raise ValueError("请先完成标注")
         self.apply(self.ann, dict(self.meta, review_status=state), self.history)
         self.future.clear()
@@ -694,9 +699,9 @@ class Editor(Workspace):
     def guides(self):
         c = self.canvas
         c.delete("guide")
-        i = self.selection.current() - 1
         if self.rgb is None:
             return
+        i = self.selection.current() - 1
         if self.tool.get() == 6:
             for s in self.ann["shapes"]:
                 for x, y in np.array(s["points"]) * self.scale + self.offset:

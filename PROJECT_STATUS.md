@@ -1,4 +1,90 @@
-# 开发验证记录 · 2026-12-13
+# 开发验证记录
+
+## 2026-12-15：V9、现场工具与模板验证
+
+- [新增 1000 个姿态](docs/plush_v9.md)。1287 个候选保留 1000 个不同中面与不同 RGB，525 个近景，239 张全部材料角在画内且遮挡。三通道仿真标注保留待审核状态，按独立来源划分 700/150/150。ZIP 回读 1000 张且 CRC 正常。未替换权重。
+- [现场标注复测](docs/field_annotation.md)。Linux Xvfb + Tk 用两张实拍隔离测试保存、切图、重开、审核、预标和修正。阻止未标注样本经剔除后错误通过审核；修改预标保留初始来源，退回待审。无新增人工真值，未改原片。Windows 命令未在本机执行。
+- [模板判边](docs/template_edges.md)。V8 种子 43 权重，V5 测试 18 张：420 个预测片段中 264 个可判，241 个正确；全部可见外边按 6 px 邻域正确覆盖 62.0%。5 张实拍可判 21/70，缺乏独立人工真值。短边漏判和误判突出。
+- 主环境 `env PATH=/tmp/towel-xvfb-oTQePP/usr/bin:/usr/bin:/bin OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=2 xvfb-run -a .venv/bin/python -B -m unittest discover -s tests -v` 共 97 项，85 通过、12 个可选项跳过；独立 USD 环境另测 `tests.test_plush_export` 两项通过。
+
+## 2026-12-14：V8 实景增强与固定尺寸推理
+
+- [复现与限制](docs/field_v8.md)。V5 原训练 84 张加 1008 个变体，仍为 42 个独立姿态，验证和测试各 18 张未变。三种子平均外边/内边/角点 F1 为 0.8474/0.7637/0.7319。无角误报减少，角点平均漏检从 2.67 升至 6。实拍仅定性，堆叠仍难识别。
+- RTX 4090 实测 FP16 与 CUDA Graph，固定 1440×1080 输入、448 模型，热态中位数原路径 5.61 ms，优化后含回传 2.87 ms，GPU 输入输出 1.32 ms。未测试相机和下游并行负载。
+- 主环境 86 项中 76 通过、10 个可选依赖跳过。CUDA 环境本轮 7 项相关测试通过，含图重放、非方形图预处理、增强和新旧样例一致性。原始照片和默认权重均未改动。
+
+## 2026-12-14：V7 纯 V5 训练
+
+- [方法、环境、命令和逐次指标](docs/v5_training.md)。仅用 V5，固定 84/18/18 张，分别是 42/9/9 个独立姿态。RTX 4090 实跑两种架构各 3 个种子、各 35 轮。沿用来源、审核状态和三通道 ignore 规则，仿真标签均待审。原推理权重未改动。
+- 外边、内边、角点测试像素 F1 均值：ResNet18 U-Net 为 0.8530/0.7645/0.7405，加入冻结 DINOv2-S 为 0.8627/0.7763/0.7101。后者在种子 44 的角点表现明显退化。实拍 6 张仅可视化，白底漏边、画面边缘误检和多条堆叠漏检突出。
+- 首次汇图因查找未参与实验的 piles 目录而中断，已使该组可选并从已保存的权重重新完整评测。主环境 79 测试中 70 通过、9 项可选依赖跳过，CUDA 环境本次 7 项相关测试均通过。
+
+## 2026-12-14：V6 只拍落地毛巾堆
+
+- [预览](outputs/isaac_v6_piles/overview.jpg) · [本机命令与局限](docs/piles.md)。RTX 4090，NVIDIA Warp 1.8.2 XPBD 求解，Isaac Sim 6.2 RTX 采集。10、20、40、70、100 条各 4 次独立落堆，20 张 640×640 的单帧 RGB。绿带 7 张、黑带 7 张、白桌面 6 张。没有滚筒、篮筐或中间过程。旧过程试拍单独存放，未混入。
+- 所有粒子都已出筒，20 组终态通过离地高度和速度检查。回投最大误差 0.0000132 像素，20 组 RGB 和实例采集通过哈希及去重检查。11 张至少有一条毛巾完全遮挡。低模终态抽检未见穿地或退化面，但有同布穿插命中 475、跨布命中 1984，不能当作无穿模仿真或人工真值。未导入训练集。
+
+## 2026-12-14：V5 烘干后形态
+
+- [实拍对照](outputs/isaac_v5/reference.jpg) · [120 张图索引](outputs/isaac_v5/INDEX.md) · [命令与筛选条件](docs/tumble.md)。不沿用平行卷或保形弹簧。试验发现仅用初速度容易摊平，持续聚拢易形成细碎皱褶，最终用不等长斜翻边、短时聚拢、自由下落与自接触。保留 60 个独立终态，松散、包角、聚团各 20 个，平均最高点分别 3.89、4.54、6.42 cm。比实拍仍显薄，部分边界偏直。
+- 同 V4 的 RTX 4090、Warp 1.8.2 和 Isaac Sim 6.2 环境。正式生成拒收 145 次：露角 95、过平 18、过散 16、伸缩 9、过紧 7。回读 60 组轨迹和终态，伸缩范围 0.9230 至 1.0674，终态未检出穿地和自交。第 022 组轨迹中有约 0.011 mm 的短暂穿地，未输出该中间状态。
+- 120 张 640×640，三种背景各 40 张，最大回投误差 0.0000141 px，实例归属最低一致率 99.9991%。严格无角 40 张（包角 39，聚团 1）；第 098 帧有一个可见尖端缺少足够像素支持，未作角点监督。共 47 个 ignore 像素，按来源分割 84/18/18。两份 ZIP 的 CRC 校验通过，数据待审，未训练。
+- 主环境 `xvfb-run -a .venv/bin/python -B -m unittest discover -s tests -v` 60 项中 54 通过、6 项缺可选环境跳过。Warp 环境 `-m unittest tests.test_stack_quality tests.test_tumble -v` 12 项通过，USD 环境 `-m unittest tests.test_stack_export tests.test_isaac_export -v` 4 项通过，覆盖跳过项。
+
+## 2026-12-14：V4 物理落体
+
+150 组物理终态、300 张双视角渲染，[复现命令、错误与验收](docs/stack_physics.md)。移除篮筐；单卷与双卷依赖平移保形约束，外观太规整，仅作历史对照。第 111 组中间时刻曾短暂穿地，末帧已恢复。未与 V5 合并。
+
+## 2026-12-14：V3 实机渲染
+
+- 用户确认 EULA 后在 Ubuntu 24.04.5、RTX 4090（24564 MiB）、驱动 620.73.04 上运行。Python 3.11 / Isaac Sim 5.1 在空场景和 Xvfb 下均出现 RTX SceneDB 初始化崩溃（139），未更换驱动。迁移至独立 Python 3.12.3 / Isaac Sim 6.2.0.0 精简环境，通过 KitApp 自定义静态渲染配置完成。[安装及复测命令](docs/isaac_render.md)。未启动布料物理求解或训练模型。
+- [100 张总览](outputs/isaac_v3/overview.jpg) · [逐图查看](outputs/isaac_v3/INDEX.md) · [验收](outputs/isaac_v3/audit.json)。实际模式 RealTimePathTracing，灯光曝光 +9 EV，每次采集 3 个子帧、静态场景每帧采集 3 次取最后一次，不是离线 32 spp。5 类形变各 20 张，640×640，均 pending，沿用 V2 划分 70/15/15。先检 5 张，最低轮廓 IoU 1.0；100 张平均 0.999999684、最低 0.999992066，5 个差异像素已忽略。该分数只比较毛巾轮廓，并非三类分割精度。
+- 失败记录：初始曝光过暗；自发光校准层在 [002 翻折背面](outputs/isaac_v3/trial_emission/silhouette/002.png) 失效，正式结果改用 Replicator 同帧 [实例 ID](outputs/isaac_v3/silhouette/002.png)。部分扭转与悬垂图如 [044](outputs/isaac_v3/rgb/044.png) 看似悬空；零厚度单条网格和近似法线不能模拟纤维、重力接触或真实堆叠。
+- 用 `/tmp/sculta-probe-9Z4S0qsJ/.probe/bin/python -m docs.isaac_export` 导出 100 个场景和 100 个校准层。[清单](outputs/isaac_v3/scenes.json) 对应 V2 复跑的 100 个场景，检查两组共 490200 个顶点，最大回投坐标偏差 0.000039 px。未改变原图、旧训练集或模型。
+- 主环境通过 36 项测试，跳过需要 pxr 和 Maillage 的 1 项；该项在独立导出环境单独通过。离线测试覆盖 USD 折叠网格回读、模拟校准图拒绝错位、重复图片防护及继承划分，不等于 GPU 采集结果。
+
+## 2026-12-14：V2 网格合成与复跑
+
+按 [AGENT-V2.md](AGENT-V2.md) 先验收 20 张再扩至 100 张。两次独立运行的根目录分别为 [首轮](outputs/mesh_v2) 和 [复跑](outputs/mesh_v2_rerun)。两轮 100 张 RGB、400 张掩码、彩色标签、叠加图、标注、元数据、网格和划分逐字节相同，不能合并当作 200 个样本。未修改原始照片、旧数据集、模型结构或权重。没有上传照片、调用图片 API 或运行物理仿真。
+
+**依据。** 本机现有 12 张参考图。新增平铺图四角的平均投影长宽比为 1.398:1，取 0.56×0.40 m，长边缝线内移 5 mm，短边 10 mm，均为假设而非尺寸标定。平铺图与 221050 局部毛圈、包边纹理去光照后组成 [贴图](outputs/mesh_v2_rerun/atlas.png)。[模板](outputs/mesh_v2_rerun/topology.json) 固定 57×43 顶点、4704 三角面，按材料弧长弯曲或扭转。真实缝边、角点由材料 UV 和可见面决定，不沿图像外轮廓描边。
+
+|检查|20 张试验|100 张含首批|
+|---|---:|---:|
+|每种形变数量|4|20|
+|有多层投影的图|5|27|
+|可见角 / 物理角|79 / 80|394 / 400|
+|网格边长比范围|0.96866 至 1.06664|0.96185 至 1.06664|
+|独立射线数|800|4064|
+|旧轮廓提案 F1：外边、内边、角点|0.607、0.507、0.260|0.596、0.488、0.258|
+
+[20 张审计](outputs/mesh_v2_rerun/audit/check_20.json) · [100 张审计](outputs/mesh_v2_rerun/audit/check_100.json)。所有网格单连通、边长比在 0.92 至 1.08 内，最小面面积 2.4593×10⁻⁵ m²，未检出退化、自交或穿桌。20 次折叠及 7 次悬垂有多层投影。独立射线最大深度差 2.22×10⁻¹⁶ m、UV 差 3.33×10⁻¹⁶，抽查的两条带分类无差异。几何压力测试另对五类分别取种子 0 至 199，仅检查网格，1000/1000 通过。
+
+**失败和限制。** [006](outputs/mesh_v2_rerun/audit/page_02.jpg) 的旧轮廓提案沿褶皱误标，[012](outputs/mesh_v2_rerun/audit/page_03.jpg) 漏掉内部可见边，[019](outputs/mesh_v2_rerun/audit/page_04.jpg) 悬垂时 C1 被遮住，新标签保留 3 角。斜视时角点投影可能断裂，对可见角少于 4 像素或连通域数不符的视角重采样；100 张中 4 张共重选 5 次。旧轮廓提案只用同一批 RGB，不使用视觉描线；其 ignore 占 4.91%，按未提出候选处理，以全图合成标签统计微平均 F1。这个比较不代表现场精度。
+
+**训练接口。** 100 张均为 simulation/pending，按独立场景划分为 70/15/15，无增强。原有 [best.pt](checkpoints/best.pt) 在 [15 张留出图](outputs/mesh_v2_rerun/audit/baseline_model.json) 上以 384 输入、阈值 0.5 复测，外边、内边、角点 F1 为 0.735、0.639、0.234，两轮除延迟外指标相同。角点 54 个匹配，平均误差 8.34 px，漏 6 个，多 8 个；预测角区 89032 像素，目标 14170 像素。旧标签常用完整圆盘，当前是限于可见材料的角邻域，需先统一口径。这些图共享同一贴图、单条零厚度布，缺少真实堆叠、接触和相机噪声。
+
+**外部方案。** [接口实测与复现](docs/v2_references.md) · [Maillage 试渲染](outputs/maillage_v2/comparison.png)。Sculta 的厚片和形变测试出现重细分、预展开 UV 丢失。Maillage 0.7.0 规则浴巾网格补两行顶点后能接入；平铺和局部折叠相对本地同尺寸模板的三类标签差均为 0 像素。其程序纹理可采样，但本次纯色样例缺少实拍针脚细节。两张检查图未进入训练集。
+
+**实测命令。** Linux x86_64、Python 3.11.18、NumPy 1.26.4、OpenCV 4.6.0.66、PyTorch 2.5.1+cpu、torchvision 0.20.1+cpu。复跑使用下列参数，首轮去掉目录后缀 `_rerun`。Tk 9 在空图时查询下拉框报错，已将空图检查提前，临时 Xvfb 下 34/34 测试通过。
+
+```bash
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=2
+py=.venv/bin/python
+root=outputs/mesh_v2_rerun
+$py -m towel_features doctor
+$py -m towel_features generate-mesh --root "$root" --count 20 --seed 42
+# 读回首批并检查四页对比图后扩容
+$py -m towel_features generate-mesh --root "$root" --count 100 --seed 42
+$py -m towel_features split --root "$root" --source simulation --seed 42
+$py -m towel_features evaluate --root "$root" --checkpoint checkpoints/best.pt --device cpu --output "$root/audit/baseline_model.json"
+$py -m towel_features validate-mesh --root "$root"
+env PATH=/tmp/towel-xvfb-oTQePP/usr/bin:/usr/bin:/bin xvfb-run -a .venv/bin/python -B -m unittest discover -s tests -v
+```
+
+这些目录已有划分，重新生成请换空目录。临时 Xvfb 路径只适用于本次环境，已有显示器时直接执行 unittest。下一步建议实测尺寸、增加实拍材质与多层遮挡案例，按拍摄批次隔离实拍测试集。
+
+## 2026-12-13：原始 Stage 1
 
 原始任务见 [AGENT.md](AGENT.md)。Stage 1 已完成一轮 RGB-only 概念验证，已在本机跑通数据生成、预标注、修正、划分、增强、训练、评价和推理。**当前最明显的限制是浅色背景和白毛巾堆上的漏检，以及相邻布料的归属不清。** 不应直接用于机器人控制。
 
