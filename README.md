@@ -4,23 +4,67 @@
 
 **先看结果**　[7 张对比总览](outputs/overview.jpg) · [21 张逐图索引](outputs/INDEX.md) · [6 张现场参考图对比](outputs/real.jpg) · [训练曲线](runs/loss.png) · [测试指标](runs/test.json) · [进度与失败案例](PROJECT_STATUS.md)
 
+## 现场 MCAP 转图片
+
+本机已导出 [ZJC 三机位预览](outputs/zjc_rgb/overview.jpg) · [各机位 50 张样本](outputs/zjc_rgb/samples/) · [逐帧索引](outputs/zjc_rgb/frames.csv)。图片用普通看图软件打开即可。部分全局照片含现场人员，请在本地使用。
+
+[提取脚本](docs/extract_mcap.py) 适用于本批 NEDF3 三机位 Protobuf RGBD 录制，需要根目录的 `selection.txt` 和每段的 `metadata.json`、`timestamps.json`、`data/mcap_index.json`。读取 MCAP 内嵌消息定义，只保存彩色 JPEG 原始字节，逐张解码并核对分辨率和录制时间。Linux 项目根目录下执行，首行依赖本机已装。重复运行时须换用新的输出目录。
+
+```bash
+uv pip install --python .venv/bin/python --target .cache/mcap mcap==1.3.1 mcap-protobuf-support==0.5.4
+PYTHONPATH=.cache/mcap .venv/bin/python -m docs.extract_mcap --input ~/Documents/zjc_full_nedf3_50ep_20261216 --out outputs/zjc_rgb --workers 6
+```
+
+原图按 `批次/场次/机位/帧号_拍摄纳秒.jpg` 存放。CSV 的 `stamp_ns` 为相机时间，`publish_time_ns` 和 `log_time_ns` 为发布和记录时间，表格软件请按文本导入这些列以免损失精度。机位帧号不严格同步，样本取全局中间帧及左右手拍摄时间最近的各一帧。可将 `outputs/zjc_rgb/samples/global` 作为[标注器](docs/web_annotation.md)的 `--input`。样本是原图副本，不能重复计入训练；后续划分须按 CSV 的 `scene` 整段分组，三个机位保持同组。
+
+## ZJC 现场合成
+
+[实拍、合成和标注对照](outputs/zjc_composite/overview.jpg) · [200 张 RGB](outputs/zjc_composite/dataset/images/) · [标签叠加](outputs/zjc_composite/dataset/overlays/) · [来源审计](outputs/zjc_composite/audit.json)
+
+[离线合成](docs/zjc_composite.py) 使用已导出的 ZJC 背景与 V9 训练分区的完整毛巾，在原机位分辨率模拟落台、左右手接近和夹持。无新增物理仿真。合成前景带三通道标签，未确认的实拍区域及夹爪轮廓附近为灰色忽略区，叠加图不可作模型输入。需要本机已有 V9 素材、原始划分与上方 MCAP 导出。重跑须换新输出目录：
+
+```bash
+.venv/bin/python -m docs.zjc_composite --out outputs/zjc_composite --count 200 --seed 1217
+```
+
+**仅作待审核的训练补充集**。不得重新随机划分。将 `ZJC_FULL_1103/scene_0001` 和 `ZJC_FULL_1117/scene_0003` 三个机位的整段实拍保留给训练，不能再用于独立验证或测试。背景和遮挡轮廓绑定指定帧，更换录制须重新校准。未更新权重。
+
 ## 本机分步流程
 
 [运行与交接手册](docs/pipeline.md) · [100 张新姿态](outputs/isaac_v10_smoke/overview.jpg) · [仿真对照](runs/v10_smoke/eval/test.jpg) · [实拍对照](runs/v10_smoke/eval/real.jpg)
 
-本机 Linux 已验证 100 张和 20 张两个独立版本。万张示例尚未正式运行。每条命令单独执行，检查成功再继续。生成需要用户已接受 NVIDIA EULA 并授权使用现有仿真环境。单条厚毛巾流程，不调用图片 API。
+[V10 万张结果与复现](docs/v10.md) · [七类场景](outputs/isaac_v10/overview.jpg) · [逐图标注](outputs/isaac_v10/INDEX.md) · [实拍对照](runs/v10/eval/real.jpg) · [合成测试](runs/v10/eval/test.jpg) · [候选权重](runs/v10/resnet/best.pt)
+
+本机已完成 V10 的 10000 张合成、训练及评估。`--scene layered` 用已有 V9 渲染的 814 个姿态作素材，在图像层组合遮挡、材质外观、背景和负样本，不是 10000 次独立物理仿真。未替换默认模型。下例使用新版本名，已完成的 `v10` 只需查看状态。命令逐条执行，检查成功再继续。
 
 ```bash
 ./pipeline.sh doctor --count 10000
-export OMNI_KIT_ACCEPT_EULA=YES
-./pipeline.sh generate --version v10 --count 10000 --seed 10231
-./pipeline.sh train --version v10 --epochs 50 --batch-size 14 --workers 4
-./pipeline.sh evaluate --version v10
+./pipeline.sh generate --scene layered --version v10_repeat --count 10000 --seed 10231
+./pipeline.sh train --version v10_repeat --epochs 10 --batch-size 28 --workers 10 --seed 43
+./pipeline.sh evaluate --version v10_repeat
 ```
 
-用 `./pipeline.sh status --version v10` 查看当前阶段。中断后使用 `./pipeline.sh resume --version v10`，只恢复原任务。按批传输数据至 GPU，不预装整个数据集。旧数据与权重不会被新版本替换。
+用 `./pipeline.sh status --version v10` 查看正式版。中断后使用 `./pipeline.sh resume --version v10_repeat`，只恢复原任务。按批传输数据至 GPU，不预装整个数据集。旧数据与权重不会被新版本替换。不要省略 `--scene layered`，默认的 plush 为旧单条物理流程。
 
 ## V9 与现场采集
+
+## 局域网网页标注
+
+新增浏览器标注器，电脑或手机访问同一局域网即可操作，桌面 Tk 版本仍保留。服务默认只监听本机；需要局域网访问时显式指定本机地址，并使用终端打印的配对码。不要把端口转发到公网，也不要在不可信网络使用。
+
+```bash
+# 练习目录，不改 pics 原图；首次使用可导入目录
+.venv/bin/python -m towel_features annotate-web \
+  --root field/web --input pics/towel_tem \
+  --checkpoint runs/v10/resnet/best.pt \
+  --host 10.130.1.10 --port 8765
+```
+
+在另一台设备打开 `http://10.130.1.10:8765/`，输入终端显示的配对码。`--host 0.0.0.0` 也可监听所有网卡，但仍需自行保证局域网隔离。浏览器版本支持原图/叠加/标签、边线、角点、多边形、画笔、连续橡皮、圈选擦除、撤销重做、单图模型预标、保存和审核；服务器保存前会重新栅格化并校验。模型预标是草稿，人工修改后才保存为人工来源。网页和 Tk 共享同一数据根，后提交的旧版本会被 409 拒绝。
+
+网页标注快捷键：`A` 边缘折线，`F` 翻转内侧，`C` 角点，`E` 橡皮，`R` 圈选擦除，`空格` 完成当前图形。画布光标随工具切换。快捷键只在画布或页面主体聚焦时生效，详见[网页标注手册](docs/web_annotation.md)。
+
+服务按 `TOWEL_WEB_CODE` 使用固定配对码；默认随机生成并只打印一次。用 systemd 或后台运行时必须显式设置该变量，避免配对码被重定向输出遗漏。结束后按 `Ctrl+C`，并关闭数据目录中的临时服务。
 
 - [现场采集与标注手册](docs/field_annotation.md) · [实拍工具截图](outputs/annotation_check/manual.png) · [检查记录](outputs/annotation_check/check.json)。同一堆的连拍和不同角度归为一组；单独留出不看模型预测的人工验证集。
 - [平铺模板长短边实验](docs/template_edges.md) · [四角顺序](outputs/template_edges/flat.jpg) · [实拍结果](outputs/template_edges/real.jpg)。基于局部包边间距，证据不足返回未知，不改变 RGB 网络。

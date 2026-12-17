@@ -22,24 +22,31 @@ THRESHOLD = 0.5
 
 class Totals:
     def __init__(self):
+        self.images = self.marked = 0
         self.counts = {key: np.zeros(7, dtype=np.int64) for key in CHANNELS}
         self.errors = []
         self.missed = self.spurious = self.negatives = self.false_alarms = 0
 
-    def update(self, prediction, masks):
+    def update(self, prediction, masks, group=None):
         valid = masks["ignore"] == 0
-        for key in CHANNELS:
-            self.counts[key] += metrics.counts(prediction[key], masks[key] > 0, valid)
+        counts = {key: metrics.counts(prediction[key], masks[key] > 0, valid) for key in CHANNELS}
         matched, n, m = metrics.corner_errors(prediction["corner"], masks["corner"] > 0, valid)
-        self.errors.extend(matched)
-        self.missed += m - len(matched)
-        self.spurious += n - len(matched)
-        if m == 0 and valid.any():
-            self.negatives += 1
-            self.false_alarms += int(n > 0)
+        marked = any((prediction[k] & valid).any() for k in CHANNELS)
+        for target in ([self, group] if group is not None else [self]):
+            target.images += 1
+            target.marked += int(marked)
+            for key in CHANNELS:
+                target.counts[key] += counts[key]
+            target.errors.extend(matched)
+            target.missed += m - len(matched)
+            target.spurious += n - len(matched)
+            if m == 0 and valid.any():
+                target.negatives += 1
+                target.false_alarms += int(n > 0)
 
     def scores(self):
         return dict(
+            images=self.images, marked_images=self.marked,
             classes={key: metrics.scores(total) for key, total in self.counts.items()},
             corner_localization_error_px=float(np.mean(self.errors)) if self.errors else None,
             corner_matches=len(self.errors), corner_missed=self.missed, corner_spurious=self.spurious,
@@ -102,7 +109,7 @@ def compare(root, real, output, device=None, gui=False):
 
 def pipeline_evaluate(root: Path, out: Path, version: str):
     """Compare GUI proposals on the exact audited split used for training."""
-    from docs.prelabel_v9 import check_sources
+    from docs.pipeline_train import check_sources
 
     if version.strip().lower() in ("", "default", "v9"):
         raise ValueError("Expected a distinct candidate version")
@@ -112,14 +119,21 @@ def pipeline_evaluate(root: Path, out: Path, version: str):
         raise ValueError("Evaluation split differs from the training snapshot")
     if not split.get("test"):
         raise ValueError("Expected a nonempty test split")
-    check_sources(data.metadata_index(dataset), split, data.read_json(root / "audit.json"))
+    audit = data.read_json(root / "audit.json")
+    check_sources(data.metadata_index(dataset), split, audit)
     checkpoints = {"default": CHECKPOINTS["default"], "v9": CHECKPOINTS["v9"],
                    version: out / "resnet/best.pt"}
-    return _compare(dataset, Path("datasets"), out / "eval", split["test"], checkpoints,
-                    version, device=None, gui=True, progress=True)
+    layered = audit.get("kind") == "layered"
+    result = _compare(dataset, Path("datasets"), out / "eval", split["test"], checkpoints,
+                      version, device=None, gui=True, progress=True, layered=layered)
+    if layered:
+        from docs.layered import SOURCE
+        _compare(SOURCE / "dataset", Path("datasets"), out / "eval/original_v9",
+                 audit["source_split"]["test"], checkpoints, "v9", device=None, gui=True, progress=True)
+    return result
 
 
-def _compare(root, real, output, ids, checkpoints, version, device, gui, progress=False):
+def _compare(root, real, output, ids, checkpoints, version, device, gui, progress=False, layered=False):
     preview_ids = [ids[i] for i in np.linspace(0, len(ids)-1, min(6, len(ids))).round().astype(int)]
     real_ids = sorted(sid for sid, m in data.metadata_index(real).items() if m["source"] == "real")[:6]
     if len(real_ids) != 6:
@@ -128,19 +142,27 @@ def _compare(root, real, output, ids, checkpoints, version, device, gui, progres
         print(f"[{version}] GUI evaluation: {len(ids)} test images; loading {', '.join(checkpoints)}", flush=True)
     models = {name: Predictor(path, device) for name, path in checkpoints.items()}
     totals = {name: Totals() for name in models}
+    groups, real_area = {}, {}
+    if layered:
+        preview_ids = []
     test_rows, real_rows = [], []
     known = pixels = 0
     for i, sid in enumerate(ids, 1):
         rgb, masks, _, meta = data.load_sample(root, sid)
-        if (meta["source"] != "simulation" or meta["label_source"] != "simulation"
+        if (meta["source"] != ("synthetic" if layered else "simulation") or meta["label_source"] != "simulation"
                 or meta["review_status"] not in ("pending", "reviewed")
-                or meta["simulation"]["kind"] != "plush"):
-            raise ValueError(f"Not a current {version.upper()} plush sample: {sid}")
+                or meta["simulation"]["kind"] != ("layered" if layered else "plush")):
+            raise ValueError(f"Unexpected {version.upper()} sample: {sid}")
+        family = meta["simulation"].get("family", "plush")
+        if family not in groups:
+            groups[family] = {name: Totals() for name in models}
+            if layered:
+                preview_ids.append(sid)
         known += int(np.count_nonzero(masks["ignore"] == 0))
         pixels += masks["ignore"].size
         predictions = {name: _predict(model, rgb, gui) for name, model in models.items()}
         for name, prediction in predictions.items():
-            totals[name].update(prediction, masks)
+            totals[name].update(prediction, masks, groups[family][name])
         if sid in preview_ids:
             test_rows.append((sid, _preview(rgb, predictions, masks)))
         if progress and (i % 25 == 0 or i == len(ids)):
@@ -148,10 +170,14 @@ def _compare(root, real, output, ids, checkpoints, version, device, gui, progres
     for sid in real_ids:
         rgb = data.read_rgb(real / "images" / f"{sid}.png")
         predictions = {name: _predict(model, rgb, gui) for name, model in models.items()}
+        real_area[sid] = {name: float(np.logical_or.reduce([pred[k] for k in CHANNELS]).mean())
+                          for name, pred in predictions.items()}
         real_rows.append((sid, _preview(rgb, predictions)))
     result = dict(
         root=str(root), source_version=version, split="test", count=len(ids), sample_ids=ids,
         test_preview_ids=preview_ids, real_preview_ids=real_ids, real_scored=False,
+        real_marked_fraction=real_area, layered=layered,
+        by_family={f: {key: total.scores() for key, total in items.items()} for f, items in groups.items()},
         resolution="native", threshold=THRESHOLD, gui_prelabel=gui, boundary_tolerance_px=3,
         known_pixels=known, total_pixels=pixels, corner_gate_fraction_diagonal=.05,
         corner_min_pixels=4, models={},

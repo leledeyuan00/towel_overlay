@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>织标 · 毛巾标注</title>
+<link rel="stylesheet" href="/style.css">
+<script defer src="/editor.js"></script>
+</head>
+<body tabindex="-1">
+<dialog id="pair">
+  <form id="login">
+    <strong><i data-icon="scan-line"></i> 织标 · 毛巾标注</strong>
+    <label for="code">局域网配对码</label>
+    <input id="code" type="password" autocomplete="off" required autofocus>
+    <button class="primary">连接工作台</button>
+    <output id="error"></output>
+  </form>
+</dialog>
+<header>
+  <strong><i data-icon="scan-line"></i><span>织标</span></strong>
+  <nav>
+    <button id="prev" data-icon="chevron-left" title="上一张"></button>
+    <select id="files" aria-label="图片"></select>
+    <small id="count"></small>
+    <button id="next" data-icon="chevron-right" title="下一张"></button>
+  </nav>
+  <button id="reload" data-icon="refresh-cw" title="重新载入"></button>
+  <button id="predict" data-icon="sparkles">模型预标</button>
+  <button class="primary" id="save" data-icon="save">保存</button>
+</header>
+<main id="workspace" tabindex="0" aria-label="标注工作区">
+  <section id="tools" aria-label="标注工具"></section>
+  <section id="stage">
+    <div id="bar">
+      <button id="undo" data-icon="undo-2" title="撤销"></button>
+      <button id="redo" data-icon="redo-2" title="重做"></button>
+      <div id="modes"><button>原图</button><button class="active">叠加</button><button>标签</button></div>
+      <button id="out" data-icon="zoom-out" title="缩小"></button>
+      <small id="scale"></small>
+      <button id="in" data-icon="zoom-in" title="放大"></button>
+      <button id="fit" data-icon="maximize" title="适应窗口"></button>
+    </div>
+    <div id="viewport"><canvas id="canvas" tabindex="0" aria-label="标注画布"></canvas></div>
+    <div id="bottom">
+      <output id="message" role="status"></output>
+      <button id="backup" hidden>下载草稿</button>
+      <button id="cancel" data-icon="x" title="取消绘制"></button>
+      <button id="finish" data-icon="check" class="primary" aria-keyshortcuts="Space Enter">完成 <kbd aria-hidden="true">Space</kbd></button>
+    </div>
+  </section>
+  <aside>
+    <div id="params">
+      <h2 id="current"></h2>
+      <label id="layerRow">图层<select id="layer"></select></label>
+      <label id="radiusRow">半径 px<input type="number" id="radius" min="1" max="512" value="12"></label>
+      <div id="widths">
+        <label>外带 px<input type="number" id="outer" min="1" max="512" value="12"></label>
+        <label>内带 px<input type="number" id="inner" min="1" max="512" value="12"></label>
+        <button id="flip" data-icon="flip-vertical-2" title="翻转内侧 · F" aria-keyshortcuts="F X">翻转内侧 <kbd aria-hidden="true">F</kbd></button>
+      </div>
+    </div>
+    <div id="layers">
+      <h2>图层</h2><div id="legend"></div>
+      <label>透明度<input type="range" min="0" max="1" step=".05" value=".65" id="alpha"></label>
+    </div>
+    <div id="info">
+      <h2>当前图片</h2>
+      <small id="meta"></small>
+      <span id="status"></span>
+      <button id="reject" data-icon="ban" title="剔除">剔除</button>
+      <button id="review" data-icon="check-check" title="通过审核">通过审核</button>
+    </div>
+  </aside>
+</main>
+</body></html>

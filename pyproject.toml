@@ -16,5 +16,8 @@ dependencies = [
 [tool.setuptools.packages.find]
 include = ["towel_features*"]
 
+[tool.setuptools.package-data]
+towel_features = ["static/*"]
+
 [project.scripts]
 towel-features = "towel_features.__main__:main"

@@ -19,6 +19,7 @@ RTX = ".cache/isaac62/bin/python"
 CUDA = ".cache/isaac51/bin/python"
 WARP = ".cache/isaac51/lib/python3.11/site-packages/isaacsim/extscache/omni.warp.core-1.8.2+lx64"
 STEPS = ("physics", "export", "render", "audit", "train", "evaluate")
+LAYERED_STEPS = ("audit", "train", "evaluate")
 
 
 def parse_args(argv=None):
@@ -33,6 +34,7 @@ def parse_args(argv=None):
                              required=name == "generate", help="Number of independent poses")
         if name == "generate":
             cmd.add_argument("--seed", type=int, default=10231)
+            cmd.add_argument("--scene", choices=("plush", "layered"), default="plush")
         if name == "resume":
             cmd.add_argument("--workers", type=int, help="Only when resuming training, e.g. 0")
         if name == "train":
@@ -92,6 +94,8 @@ def doctor(count):
 
 def command(step, root, state):
     common = ["--root", str(root), "--count", str(state["count"])]
+    if step == "audit" and state.get("scene") == "layered":
+        return [PY, "-u", "-m", "docs.layered", *common, "--seed", str(state["seed"])]
     if step == "physics":
         return [PY, "-u", "-m", "docs.plush_sim", *common, "--seed", str(state["seed"])]
     if step == "export":
@@ -155,7 +159,9 @@ def show(state, root, out):
     print(f"{version}: {state['status']} {state['step']}, target={state['count']}, done={state['done']}")
     if state["status"] != "complete":
         print("Log:", out / (state["step"] + ".log"))
-        for folder, pattern in (("physics", "*.npz"), ("captures", "*.json")):
+        folders = ([("records", "*.json")] if state.get("scene") == "layered"
+                   else [("physics", "*.npz"), ("captures", "*.json")])
+        for folder, pattern in folders:
             print(folder, len(list((root / folder).glob(pattern))))
         if state["step"] == "train" and (out / "resnet/history.json").exists():
             print("Complete epochs:", len(data.read_json(out / "resnet/history.json")))
@@ -177,15 +183,17 @@ def run(args, lock=None):
     if args.command == "generate":
         if root.exists() or out.exists():
             raise FileExistsError("Version already exists; use status/resume or choose a fresh version")
-        require_eula()
+        if args.scene == "plush":
+            require_eula()
         doctor(args.count)
         out.mkdir(parents=True)
         root.mkdir(parents=True)
-        state = dict(version=args.version, count=args.count, seed=args.seed, done=[], seconds={})
-        steps = STEPS[:4]
+        state = dict(version=args.version, count=args.count, seed=args.seed, scene=args.scene, done=[], seconds={})
+        steps = LAYERED_STEPS[:1] if args.scene == "layered" else STEPS[:4]
     else:
         state = data.read_json(manifest)
-        if state["version"] != args.version or state["done"] != list(STEPS[:len(state["done"])]):
+        route = LAYERED_STEPS if state.get("scene") == "layered" else STEPS
+        if state["version"] != args.version or state["done"] != list(route[:len(state["done"])]):
             raise ValueError("Inconsistent pipeline state")
         if args.command == "status":
             return show(state, root, out)
@@ -193,7 +201,7 @@ def run(args, lock=None):
             if state["status"] == "complete":
                 return show(state, root, out)
             i = len(state["done"])
-            steps = STEPS[i:max(4, i+1)]
+            steps = route[i:max(route.index("train"), i+1)]
             if "render" in steps:
                 require_eula()
             if args.workers is not None:
@@ -201,7 +209,7 @@ def run(args, lock=None):
                     raise ValueError("--workers applies only to interrupted training")
                 state["training"]["workers"] = args.workers
         else:
-            if state["status"] != "complete" or state["done"] != list(STEPS[:STEPS.index(args.command)]):
+            if state["status"] != "complete" or state["done"] != list(route[:route.index(args.command)]):
                 raise ValueError("Unexpected stage; check status before continuing")
             steps = [args.command]
             if args.command == "train":

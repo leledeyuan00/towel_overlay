@@ -1,0 +1,96 @@
+* { box-sizing:border-box }
+:root { font:14px/1.45 system-ui,"Noto Sans CJK SC",sans-serif; color:#222f30; background:#f4f6f6; --line:#dde4e3; --ink:#106958; --mint:#e0f4ed }
+body { margin:0; height:100vh; height:100dvh; display:flex; flex-direction:column; overflow:hidden }
+[hidden] { display:none!important }
+header,nav,button,#bar,#bottom,#modes,strong,label,#tools { display:flex; align-items:center; gap:8px }
+header { min-height:64px; padding:10px 18px; background:white; border-bottom:1px solid var(--line) }
+strong { font-size:18px; white-space:nowrap; color:var(--ink) }
+svg { width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round }
+strong svg { width:28px;height:28px }
+nav { margin:0 auto; min-width:0 }
+button,input,select { font:inherit; border:1px solid var(--line); background:white; color:inherit; border-radius:6px; height:36px; padding:0 10px; min-width:0 }
+button { cursor:pointer; flex:none; white-space:nowrap; justify-content:center; font-weight:500; gap:6px }
+button:disabled { opacity:.38;cursor:default }
+button:enabled:hover { background:#e9f2ee; color:#0b6254 }
+button.active,#predict,#review { color:var(--ink);background:var(--mint);border-color:transparent }
+button.primary { background:var(--ink); color:white; border-color:transparent }
+button.primary:enabled:hover { background:#094d43;color:white }
+kbd { display:inline-flex; align-items:center; justify-content:center; min-width:18px; height:18px; padding:0 4px; border:1px solid currentColor; border-radius:3px; font:600 10px/1 system-ui,sans-serif; letter-spacing:0; opacity:.78 }
+:focus-visible { outline:2px solid #278877; outline-offset:1px }
+small { font-size:12px; color:#586565; white-space:nowrap; font-variant-numeric:tabular-nums }
+select { max-width:260px }
+main { display:grid; grid-template-columns:84px minmax(0,1fr) 220px; flex:1; min-height:0 }
+#tools { padding:12px 6px; flex-direction:column; overflow:auto; background:white; gap:4px; border-right:1px solid var(--line) }
+#tools button { position:relative; flex-direction:column; gap:4px; width:100%; font-size:12px;height:58px; border:none }
+#tools svg { width:20px;height:20px }
+#tools kbd { position:absolute; top:2px; right:2px; min-width:16px; height:16px; padding:0 2px; font-size:9px; border:none; background:#e7eceb; color:var(--ink); opacity:1 }
+#canvas:focus-visible { outline:2px solid #7ee4c6; outline-offset:-2px }
+#stage { display:flex; min-height:0; flex-direction:column; min-width:0 }
+#bar,#bottom { background:#fafbfb; min-height:52px; padding:6px 12px }
+#bar>button,#cancel,#prev,#next,#reload { padding:0;width:36px; background:transparent;border-color:transparent }
+#modes { gap:0; margin:0 auto;background:#e7eceb; padding:3px; border-radius:7px }
+#modes button { background:transparent; border:none; height:29px; padding:0 14px }
+#modes .active { background:white; box-shadow:0 1px 4px #1f45321c }
+#scale { width:44px;text-align:center }
+#viewport { position:relative; flex:1; min-height:0; background:#23292a; overflow:hidden }
+canvas { position:absolute; inset:0; width:100%; height:100%; touch-action:none;cursor:crosshair }
+output { color:var(--ink); font-size:13px }
+#message { margin-right:auto; overflow:auto; max-height:42px }
+#message.warn,#error,#reject {color:#ad413b}
+aside { background:white; overflow:auto; border-left:1px solid var(--line) }
+aside>div { padding:18px 14px; border-bottom:1px solid var(--line) }
+h2 { font-size:14px; margin:0 0 12px }
+label { justify-content:space-between; font-size:13px; margin:8px 0; white-space:nowrap }
+input[type=number] { width:76px }
+input[type=range] { accent-color:var(--ink);width:100px; padding:0 }
+#legend button { width:100%;justify-content:flex-start; border:none; font-size:13px }
+#legend button:not(.visible) { opacity:.5 }
+#legend svg { margin-left:auto; width:16px }
+#legend i { display:block;width:12px;height:12px;border-radius:3px; border:1px solid #0002 }
+#outerColor { background:#ff0 } #innerColor { background:#0f0 } #cornerColor { background:#0080ff } #ignoreColor { background:#7f7f7f }
+#info { display:flex;flex-wrap:wrap; gap:8px }
+#info h2,#meta,#status { width:100%; margin:0 }
+#status { font-size:13px; color:var(--ink); margin-bottom:4px }
+dialog { border:1px solid var(--line); width:min(336px,90%); border-radius:8px; padding:26px; color:inherit }
+dialog::backdrop { background:#15302c55; backdrop-filter:blur(4px) }
+#login { display:grid;gap:10px } #login input {font-size:16px}
+@media(max-width:960px) {
+  main { grid-template-columns:68px minmax(0,1fr) 188px }
+  #bar,header,nav { gap:2px;padding-inline:4px }
+  #files {max-width:180px} #info button {padding:0 5px}
+  #modes button {padding:0 8px}
+}
+@media(max-width:800px) {
+  button kbd { display:none }
+  header { flex-wrap:wrap;justify-content:space-between;padding:4px 8px; gap:4px }
+  nav {order:2; width:100%; justify-content:space-between}
+  #files {flex:1;max-width:none}
+  main {display:flex; flex-direction:column }
+  #tools {flex:none; flex-direction:row; gap:0; padding:2px; border-bottom:1px solid var(--line) }
+  #tools button {width:11.11%;padding:0; height:48px; font-size:11px}
+  #stage {flex:1}
+  #bar,#bottom {min-height:40px; padding:2px; gap:0 }
+  #bar>button {width:30px}
+  #modes button {font-size:12px;padding:0 6px}
+  #scale {width:35px}
+  #message {padding-left:6px;font-size:12px}
+  aside {max-height:28dvh;flex:none}
+  aside>div,#widths,#legend { display:flex;align-items:center;gap:6px;flex-wrap:wrap }
+  aside>div { padding:4px 7px }
+  #legend {gap:0}
+  h2,#meta,#legend svg {display:none}
+  #legend button {width:auto; padding:0 4px;gap:3px; font-size:12px}
+  #layers label {margin-left:auto;font-size:12px}
+  input[type=range] {width:60px}
+  label {margin:0;gap:3px;font-size:12px}
+  input[type=number] {padding:0 4px;width:46px}
+  #flip {font-size:12px; padding:0 6px}
+  #info {justify-content:flex-end} #status {width:auto;margin-right:auto;font-size:12px}
+}
+@media(max-height:510px) and (orientation:landscape) {
+  header { flex-wrap:nowrap;min-height:44px }
+  nav {order:0;width:auto;flex:1}
+  main {display:grid; grid-template-columns:60px minmax(0,1fr) 178px}
+  #tools {flex-direction:column} #tools button {width:100%}
+  aside {max-height:none}
+}

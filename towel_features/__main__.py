@@ -98,6 +98,12 @@ def main():
         gui.add_commands(sub)
     else:
         sub.add_parser("annotate", help="Local annotation editor")
+    if sys.argv[1:2] == ["annotate-web"]:
+        from . import web
+
+        web.add_commands(sub)
+    else:
+        sub.add_parser("annotate-web", help="Browser annotation editor")
     if sys.argv[1:2] and sys.argv[1] in {"generate", "ai-augment"}:
         from . import generation
 

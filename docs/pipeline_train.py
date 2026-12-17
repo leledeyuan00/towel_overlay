@@ -9,8 +9,16 @@ import numpy as np
 import torch
 from torch.utils.data import ConcatDataset, DataLoader, Dataset
 
-from docs.prelabel_v9 import check_sources
+from docs.prelabel_v9 import check_sources as check_plush
 from towel_features import data, field, learning
+
+
+def check_sources(index, split, audit):
+    if audit.get("kind") == "layered":
+        from docs.layered import check_dataset
+        check_dataset(index, split, audit)
+    else:
+        check_plush(index, split, audit)
 
 
 def _foreground(root, meta):
@@ -84,7 +92,10 @@ class _Batches:
         self.dataset = learning.TowelDataset(root, ids, cfg, cache=False)
         self.rng = None
         if cache is not None:
-            self.dataset = ConcatDataset([self.dataset, _Variants(root, ids, cfg, cache)])
+            # Composites already have a complete background, including empty
+            # negatives. Replacing it would erase the intended distractors.
+            if cfg.get("variant") != "layered":
+                self.dataset = ConcatDataset([self.dataset, _Variants(root, ids, cfg, cache)])
             self.rng = np.random.default_rng(cfg["seed"])
         self.device = device
         self.order = np.arange(len(self.dataset))
@@ -158,13 +169,19 @@ def train(root: Path, out: Path, *, epochs: int, batch_size: int, workers: int,
     cv2.setNumThreads(1)
     dataset = root / "dataset"
     split, index = data.load_split(dataset), data.metadata_index(dataset)
-    check_sources(index, split, data.read_json(root / "audit.json"))
+    audit = data.read_json(root / "audit.json")
+    check_sources(index, split, audit)
+    layered = audit.get("kind") == "layered"
     device = learning.device_for(None)
     cfg = dict(learning.read_config(Path("configs/train_unet.yaml")), architecture="resnet18_unet",
                size=448, epochs=epochs, batch_size=batch_size, workers=workers, seed=seed,
                pretrained=True, imagenet_loaded=True, variant="field:8:0", device=device.type,
                dataset_sha256=_fingerprint(dataset, split, index))
-    del index
+    if layered:
+        initial = Path("runs/prelabel_v9/resnet/best.pt")
+        cfg.update(variant="layered", learning_rate=.00015, patience=4, initial=str(initial),
+                   initial_sha256=hashlib.sha256(initial.read_bytes()).hexdigest())
+    del index, audit
     state = _open_run(out, cfg, resume)
     weights = None if state else learning.pretrained_path()
     if state is None and weights is None:
@@ -175,6 +192,9 @@ def train(root: Path, out: Path, *, epochs: int, batch_size: int, workers: int,
     if gpu:
         torch.cuda.reset_peak_memory_stats()
     model = learning.ResNetUNet(weights).to(device, memory_format=torch.channels_last)
+    if layered and state is None:
+        model.load_state_dict(learning.load_checkpoint(initial)["model"])
+        print("Fine-tuning V9:", cfg["initial_sha256"], flush=True)
     lr = cfg["learning_rate"]
     optimizer = torch.optim.AdamW([
         {"params": model.encoder.parameters(), "lr": lr * cfg["encoder_lr_scale"]},
